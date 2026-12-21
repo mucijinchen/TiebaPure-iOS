@@ -394,6 +394,34 @@ final class SavedThreadTests: XCTestCase {
                                     SavedThreadPolicy.maximumMediaBytesPerThread + SavedThreadPolicy.maximumStorageByteCount)
     }
 
+    func testSaveAtCapacityPreservesAllThreadsAndAllowsUpdates() async throws {
+        let directory = try makeTemporaryDirectory()
+        let store = SavedThreadStore(baseDirectoryURL: directory)
+        let extra = try await capturedSnapshot()
+        let full = (1...SavedThreadPolicy.maximumSavedThreads).map { index in
+            var copy = extra
+            copy.thread.id += Int64(index)
+            for i in copy.posts.indices { copy.posts[i].post.threadID = copy.thread.id }
+            return copy
+        }
+        try store.importBackup(snapshots: full, mediaFiles: [:], replacingExisting: true)
+        XCTAssertThrowsError(try store.save(extra)) { error in
+            XCTAssertEqual(error as? SavedThreadError, .saveCapacityExceeded)
+        }
+        do {
+            try await store.saveWithoutBlocking(extra, preparedMedia: nil)
+            XCTFail("Expected capacity error")
+        } catch {
+            XCTAssertEqual(error as? SavedThreadError, .saveCapacityExceeded)
+        }
+        var update = full[0]
+        update.thread.title = "更新已有帖子"
+        try await store.saveWithoutBlocking(update, preparedMedia: nil)
+        let persisted = SavedThreadStore(baseDirectoryURL: directory).entries
+        XCTAssertEqual(Set(persisted.map(\.id)), Set(full.map(\.id)))
+        XCTAssertEqual(persisted.first { $0.id == update.id }?.thread.title, update.thread.title)
+    }
+
     func testOverflowMergePreservesExistingThread() async throws {
         let directory = try makeTemporaryDirectory()
         let store = SavedThreadStore(baseDirectoryURL: directory)

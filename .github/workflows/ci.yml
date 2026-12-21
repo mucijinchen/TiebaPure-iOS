@@ -170,3 +170,44 @@ jobs:
           path: build/TiebaPure-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    needs: ci-ok
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'mucijinchen/TiebaPure-iOS'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: TiebaPure-unsigned-ipa
+      - name: Publish a new version without replacing existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ipa=TiebaPure-unsigned.ipa
+          unzip -tq "$ipa"
+          version="$(python3 - <<'PY'
+          import plistlib, re, zipfile
+          with zipfile.ZipFile('TiebaPure-unsigned.ipa') as z:
+              app = 'Payload/TiebaPure.app/'
+              info = plistlib.loads(z.read(app + 'Info.plist'))
+              ext = plistlib.loads(z.read(app + 'PlugIns/TiebaPureOpenIn.appex/Info.plist'))
+              for field in ['CFBundleShortVersionString', 'CFBundleVersion']:
+                  assert info[field] == ext[field]
+              version = info['CFBundleShortVersionString']
+              assert re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', version)
+              print(version)
+          PY
+          )"
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists"
+            exit 0
+          fi
+          sha256sum "$ipa" > SHA256SUMS.txt
+          gh release create "$tag" "$ipa" SHA256SUMS.txt --target "$GITHUB_SHA" \
+            --title "TiebaPure $version" \
+            --notes "未签名 IPA，安装前请使用自己的证书重新签名。SHA256SUMS.txt 提供文件校验值。构建提交 $GITHUB_SHA。"

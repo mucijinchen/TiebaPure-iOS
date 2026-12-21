@@ -5,6 +5,7 @@ struct RootView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @Environment(\.scenePhase) private var scenePhase
     @State private var account: Account?
+    @State private var failedFavorites = Set<Int64>()
     @State private var lastScenePhase: ScenePhase = .inactive
     @State private var didLoadAccount = false
     @State private var externalRoute: ExternalRoute?
@@ -41,6 +42,7 @@ struct RootView: View {
             Task { await signAutomaticallyIfNeeded() }
         }
         .onReceive(environment.accountStore.accountDidChange) { newAccount in
+            if account?.sessionIdentity != newAccount?.sessionIdentity { failedFavorites.removeAll() }
             accountTransitionGeneration &+= 1
             let generation = accountTransitionGeneration
             accountTransitionTask?.cancel()
@@ -50,6 +52,23 @@ struct RootView: View {
                       generation == accountTransitionGeneration else { return }
                 didLoadAccount = true
                 await signAutomaticallyIfNeeded()
+            }
+        }
+        .onReceive(environment.contentSubmissionCoordinator.favoriteFailures) { failure in
+            guard failure.session == account?.sessionIdentity else { return }
+            failedFavorites.formUnion(failure.failedIDs)
+        }
+        .overlay(alignment: .top) {
+            if !failedFavorites.isEmpty {
+                HStack {
+                    Text("有 \(failedFavorites.count) 个帖子的取消收藏结果未确认，请在收藏页刷新核对。")
+                        .font(.callout)
+                    Button("知道了") { failedFavorites.removeAll() }
+                        .fixedSize()
+                }
+                .padding()
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal)
             }
         }
         .onReceive(environment.sessionExpirationMonitor.expiredSessions) { session in

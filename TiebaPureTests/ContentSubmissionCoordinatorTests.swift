@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 @testable import TiebaPure
 
 @MainActor
@@ -368,6 +369,28 @@ final class ContentSubmissionCoordinatorTests: XCTestCase {
         await replacementWrite.releaseFirstWrite()
         try await first.value
         try await second.value
+    }
+
+    func testFavoriteBatchReportsOnlyFailuresAndContinues() async throws {
+        let coordinator = ContentSubmissionCoordinator(api: SubmissionAPISpy(delayNanoseconds: 0))
+        let account = makeAccount()
+        var received: [Int64] = []
+        let subscription = coordinator.favoriteFailures.sink { received = $0.failedIDs }
+        defer { subscription.cancel() }
+        var attempts: [Int64] = []
+        let writer = try coordinator.startFavoriteRemoval(account: account, threadIDs: [1, 2, 3]) { id in
+            attempts.append(id)
+            if id == 2 { throw URLError(.timedOut) }
+        }
+        do {
+            try await writer.value
+            XCTFail("Expected partial failure")
+        } catch let failure as ContentSubmissionCoordinator.FavoriteFailure {
+            XCTAssertEqual(failure.session, account.sessionIdentity)
+            XCTAssertEqual(failure.failedIDs, [2])
+        }
+        XCTAssertEqual(received, [2])
+        XCTAssertEqual(attempts, [1, 2, 3])
     }
 
     func testFavoriteBatchContinuesAfterObserverCancellation() async throws {

@@ -868,6 +868,11 @@ struct ThreadDetailView: View {
 
     private func startLocalSave(mode: SavedThreadMediaMode) {
         guard isSavingLocally == false, threadPage != nil else { return }
+        guard savedThreadStore.entries.count < SavedThreadPolicy.maximumSavedThreads
+                || savedThreadStore.contains(threadID: threadID) else {
+            localSaveMessage = SavedThreadError.saveCapacityExceeded.localizedDescription
+            return
+        }
         localSaveTask?.cancel()
         isSavingLocally = true
         let capture = SavedThreadCaptureService(api: environment.api)
