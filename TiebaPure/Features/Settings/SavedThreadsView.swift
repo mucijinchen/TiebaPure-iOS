@@ -297,13 +297,13 @@ struct SavedThreadsView: View {
         isManagingBackup = true
         Task {
             do {
-                try await store.importBackupWithoutBlocking(
+                let count = try await store.importBackupWithoutBlocking(
                     snapshots: pendingImport.snapshots,
                     mediaFiles: pendingImport.mediaFiles,
                     replacingExisting: replacingExisting
                 )
                 refreshStorageUsage()
-                resultMessage = "备份处理完成，共读取\(pendingImport.snapshots.count)个帖子。"
+                resultMessage = "已导入 \(count) 个帖子，跳过 \(pendingImport.snapshots.count - count) 个本地版本相同或更新的帖子。"
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -557,6 +557,7 @@ struct SavedThreadBackupDocument: FileDocument {
         }
         let manifest = try JSONDecoder().decode(Manifest.self, from: manifestData)
         guard manifest.formatVersion == Manifest.currentFormatVersion,
+              !manifest.snapshots.isEmpty,
               manifest.snapshots.count <= SavedThreadPolicy.maximumSavedThreads else {
             throw SavedThreadError.invalidBackup
         }

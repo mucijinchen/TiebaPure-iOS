@@ -28,6 +28,7 @@ final class ContentSubmissionCoordinator {
         let failedIDs: [Int64]
     }
 
+    let favoriteConfirmed = PassthroughSubject<(AccountSessionIdentity, Int64), Never>()
     let favoriteFailures = PassthroughSubject<FavoriteFailure, Never>()
 
     struct OperationKey: Hashable, Sendable {
@@ -154,6 +155,9 @@ final class ContentSubmissionCoordinator {
         let id = UUID()
         let task = Task {
             try await operation()
+            if case let .threadFavorite(threadID) = target {
+                self.favoriteConfirmed.send((account.sessionIdentity, threadID))
+            }
         }
         accountWrites[key] = AccountWrite(id: id, task: task)
 
@@ -193,6 +197,8 @@ final class ContentSubmissionCoordinator {
                 guard self.canSubmit(accountID: account.id) else { throw CancellationError() }
                 do {
                     try await remove(threadID)
+                    try Task.checkCancellation()
+                    self.favoriteConfirmed.send((account.sessionIdentity, threadID))
                 } catch {
                     try Task.checkCancellation()
                     failed.append(threadID)

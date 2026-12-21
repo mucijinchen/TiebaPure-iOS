@@ -277,8 +277,9 @@ final class SavedThreadStore: ObservableObject {
             imported: [SavedThreadSnapshot],
             prepared: [PreparedSavedThreadMedia],
             replacingExisting: Bool
-        ) throws -> MutationResult {
-            try coordinator.perform {
+        ) throws -> (MutationResult, Int) {
+            var importedCount = 0
+            let result = try coordinator.perform {
                 try Task.checkCancellation()
                 guard imported.count == prepared.count else { throw SavedThreadError.invalidBackup }
                 let existing = try SavedThreadStore.normalized(file.load() ?? [])
@@ -287,6 +288,7 @@ final class SavedThreadStore: ObservableObject {
                     existing: existing,
                     replacingExisting: replacingExisting
                 )
+                importedCount = plan.importedThreadIDs.count
                 let preparedBySnapshot = Array(zip(imported, prepared))
                 let selected = preparedBySnapshot.compactMap { snapshot, media in
                     plan.importedThreadIDs.contains(snapshot.id) ? media : nil
@@ -309,6 +311,7 @@ final class SavedThreadStore: ObservableObject {
                     throw error
                 }
             }
+            return (result, importedCount)
         }
     }
 
@@ -468,7 +471,7 @@ final class SavedThreadStore: ObservableObject {
         replacingExisting: Bool
     ) throws {
         let imported = try Self.normalized(snapshots)
-        guard imported.count <= SavedThreadPolicy.maximumSavedThreads else {
+        guard !imported.isEmpty, imported.count <= SavedThreadPolicy.maximumSavedThreads else {
             throw SavedThreadError.invalidBackup
         }
         var prepared: [PreparedSavedThreadMedia] = []
@@ -490,13 +493,14 @@ final class SavedThreadStore: ObservableObject {
         }
     }
 
+    @discardableResult
     func importBackupWithoutBlocking(
         snapshots: [SavedThreadSnapshot],
         mediaFiles: [Int64: [String: Data]],
         replacingExisting: Bool
-    ) async throws {
+    ) async throws -> Int {
         let imported = try Self.normalized(snapshots)
-        guard imported.count <= SavedThreadPolicy.maximumSavedThreads else {
+        guard !imported.isEmpty, imported.count <= SavedThreadPolicy.maximumSavedThreads else {
             throw SavedThreadError.invalidBackup
         }
         let mediaStore = mediaStore
@@ -521,11 +525,13 @@ final class SavedThreadStore: ObservableObject {
             throw SavedThreadError.persistenceUnavailable
         }
         do {
-            apply(try await mutationActor.importBackup(
+            let (result, count) = try await mutationActor.importBackup(
                 imported: imported,
                 prepared: prepared,
                 replacingExisting: replacingExisting
-            ))
+            )
+            apply(result)
+            return count
         } catch {
             prepared.reversed().forEach { $0.rollback() }
             persistenceError = error.localizedDescription

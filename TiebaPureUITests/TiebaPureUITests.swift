@@ -7,6 +7,19 @@ final class TiebaPureUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testAccessibilityTextOpensThreadFromHome() {
+        let app = launchApp(additionalArguments: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityExtraLarge"
+        ])
+        let first = app.buttons["确定性主帖：回复筛选与媒体布局"]
+        XCTAssertTrue(first.waitForExistence(timeout: 25))
+        first.tap()
+        XCTAssertTrue(app.scrollViews["thread-detail-scroll-view"].waitForExistence(timeout: 15))
+        let author = app.buttons["thread-main-user-button"]
+        XCTAssertTrue(author.waitForExistence(timeout: 15))
+        XCTAssertGreaterThanOrEqual(author.frame.height, 44)
+    }
+
     func testLaunchShowsHomeWithoutLoginAndRootTabs() {
         let app = launchApp()
 
@@ -1860,9 +1873,11 @@ final class TiebaPureUITests: XCTestCase {
         tabCoordinate.tap()
         let indicator = app.descendants(matching: .any)["home-refresh-animation"]
         XCTAssertTrue(indicator.waitForExistence(timeout: 2))
-        let scrollView = app.scrollViews["home-feed-scroll-view"]
-        scrollView.swipeUp()
-        scrollView.swipeUp()
+        // Avoid re-resolving the animating scroll view's accessibility tree.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.77))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.21))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        if firstTitle.isHittable { start.press(forDuration: 0.05, thenDragTo: end) }
         XCTAssertFalse(firstTitle.isHittable, "应先滚离列表顶部")
         XCTAssertTrue(indicator.exists, "复现必须发生在请求仍未结束时")
         tabCoordinate.tap()

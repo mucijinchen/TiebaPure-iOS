@@ -18,11 +18,10 @@ env:
   DERIVED_DATA: /tmp/TiebaPureDerivedData
 
 jobs:
-  # Keep one stable check name for branch protection. This follows the common
-  # open-source client pattern: tests, a small UI smoke set, and a release build.
-  ci-ok:
-    runs-on: macos-26
-    timeout-minutes: 60
+  simulator-tests:
+    # Rotate standard runner pools on retry when one queue has no capacity.
+    runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-26' }}
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
@@ -92,6 +91,7 @@ jobs:
             -derivedDataPath "$DERIVED_DATA" \
             -parallel-testing-enabled NO \
             test \
+            -only-testing:TiebaPureUITests/TiebaPureUITests/testAccessibilityTextOpensThreadFromHome \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testLaunchShowsHomeWithoutLoginAndRootTabs \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testHomeTabReselectWithNormalAnimations \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testHomeTabReselectFromDetailOnlyReturnsToFeed \
@@ -129,6 +129,11 @@ jobs:
             -retry-tests-on-failure -test-iterations 2 \
             -test-repetition-relaunch-enabled YES
 
+  device-build:
+    runs-on: ${{ github.run_attempt == '1' && 'macos-26' || 'macos-26-intel' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
       - name: Release build and bundled notices
         run: |
           xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
@@ -170,6 +175,16 @@ jobs:
           path: build/TiebaPure-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+
+  ci-ok:
+    if: always()
+    needs: [simulator-tests, device-build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both checks
+        run: |
+          test "${{ needs.simulator-tests.result }}" = success
+          test "${{ needs.device-build.result }}" = success
 
   release:
     needs: ci-ok

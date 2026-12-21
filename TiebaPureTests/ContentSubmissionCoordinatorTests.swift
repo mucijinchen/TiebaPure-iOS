@@ -375,6 +375,9 @@ final class ContentSubmissionCoordinatorTests: XCTestCase {
         let coordinator = ContentSubmissionCoordinator(api: SubmissionAPISpy(delayNanoseconds: 0))
         let account = makeAccount()
         var received: [Int64] = []
+        var confirmed: [Int64] = []
+        let confirmations = coordinator.favoriteConfirmed.sink { confirmed.append($0.1) }
+        defer { confirmations.cancel() }
         let subscription = coordinator.favoriteFailures.sink { received = $0.failedIDs }
         defer { subscription.cancel() }
         var attempts: [Int64] = []
@@ -391,6 +394,10 @@ final class ContentSubmissionCoordinatorTests: XCTestCase {
         }
         XCTAssertEqual(received, [2])
         XCTAssertEqual(attempts, [1, 2, 3])
+        XCTAssertEqual(confirmed, [1, 3])
+        let retry = try coordinator.startFavoriteRemoval(account: account, threadIDs: [2]) { _ in }
+        try await retry.value
+        XCTAssertEqual(confirmed, [1, 3, 2])
     }
 
     func testFavoriteBatchContinuesAfterObserverCancellation() async throws {
