@@ -15,7 +15,8 @@ RULES = {
     "typography": r"/(ReadingPreferences|ReadingSettingsView|TiebaPureTheme|AppAppearance|CapsuleLabel|MetadataLine)\.",
     "home": r"/Home/|/(RootView|ShortPullRefresh|LegacyScrollTelemetry|ThreadSummary)\.",
     "launch": r"/App/(TiebaPureApp|AppEnvironment|RootView)\.|/Resources/|/(AboutView|SettingsView)\.",
-    "navigation": r"/(RootView|InteractiveNavigationPop|NavigationSourceLifecycle|ReaderSplitLayout|ExternalRoute)\.",
+    "navigation": r"/(RootView|InteractiveNavigationPop|NavigationSourceLifecycle|ExternalRoute)\.",
+    "split": r"/ReaderSplitLayout\.",
     "forum": r"/Forum(List|Hub)?/|/(Forum|ForumMapper|ForumThreadCategory|RecentForum)\.|FrsPage",
     "sign": r"/(Tieba)?ForumSign",
     "thread": r"/Thread/|/(Post|ContentBlock|PostMapper|ThreadMapper|ReaderCard|ReaderStateView|OwnThreadMutationState)\.|Pb(Page|Floor)",
@@ -24,14 +25,16 @@ RULES = {
     "profile": r"/(UserProfile|TiebaUserProfile|MeView|AvatarView)",
     "social": r"/(Social|TiebaSocial|FollowedUsers)",
     "auth": r"/(Auth|Login)/|/Account\.",
-    "network": r"^Protos/|/Protobuf/|/Network/(FixtureTiebaAPI|TiebaAPI|TiebaAPIService|TiebaEndpoint|TiebaHTTPClient|TiebaRequestBuilder)\.",
+    "network": r"^Protos/|/Protobuf/|/Network/(FixtureTiebaAPI|TiebaAPI|TiebaAPIService)\.",
+    "http": r"/Network/(TiebaEndpoint|TiebaHTTPClient|TiebaRequestBuilder|TiebaAPI|TiebaAPIService)\.",
     "storage": r"/(BrowsingHistory|LocalThreadLibrary|AppPersistence|PersistencePrimitives|SecureFilePersistence|(?:File|SwiftData)?OrderedCollectionPersistence)",
     "filter": r"/Filtering/|/Blocklist",
     "draft": r"/(File)?ContentDraft",
     "posting": r"/(Tieba)?(ContentSubmission|PostingBootstrap|SubmissionChallenge|MultipartFormData)",
     "video": r"/Video",
     "image": r"/(Image|MediaGrid|MediaPreview|AvatarView)",
-    "voice": r"/Voice",
+    "voice": r"/VoicePlayback",
+    "voiceClient": r"/VoiceAudioClient\.",
     "compatibility": r"/Compatible(UnavailableView|ValueChange)\.",
 }
 
@@ -54,10 +57,12 @@ def feature_groups(path, edits):
         groups.add("typography")
     if any(re.search(r"threadFavorite|favoriteBatch|FavoriteWrite|ThreadFavorite", line) for line in edits):
         groups.add("favorites")
+    if any("ReaderSplit" in line or "readerSplit" in line for line in edits):
+        groups.add("split")
     return groups
 
 
-def test_bodies(target, source):
+def test_bodies(target, source, *, include_excluded=False):
     """Index standard XCTest methods, including multiple suites in one Swift file."""
     methods = {}
     suite = None
@@ -72,28 +77,30 @@ def test_bodies(target, source):
         if not suite or not match:
             continue
         test = f"{target}/{suite}/{match[2]}"
-        if not offline_method(test):
-            continue
         end = index
         if not line.rstrip().endswith("}"):
             while end + 1 < len(lines):
                 end += 1
                 if lines[end].rstrip() == match[1] + "}":
                     break
-        methods[test] = lines[index:end + 1]
+        body = lines[index:end + 1]
+        if include_excluded or offline_method(test, body):
+            methods[test] = body
     return methods
 
 
 def changed_methods(path, before, after):
     target = path.split("/")[0]
-    old, new = (test_bodies(target, text) for text in (before, after))
+    old, new = (test_bodies(target, text, include_excluded=True) for text in (before, after))
     changed = [test for test in new if old.get(test) != new[test]]
     if changed:
-        return changed
+        # An edit to a tablet-only case isn't a change to a shared fixture.
+        return [test for test in changed if offline_method(test, new[test])]
     # A shared fixture or setUp changed. Exercise one offline method per affected suite.
     representatives = {}
     for test in new:
-        representatives.setdefault(test.rsplit("/", 1)[0], test)
+        if offline_method(test, new[test]):
+            representatives.setdefault(test.rsplit("/", 1)[0], test)
     return list(representatives.values())
 
 
@@ -118,7 +125,15 @@ def select_changes(base, head, extra=""):
         groups.add("safari")  # Packaging, version-only or documentation changes.
     tests = select_tests(",".join(sorted(groups) + methods))
     if extra.strip() not in ("", "auto"):
-        tests.extend(select_tests(extra))
+        additions = select_tests(extra)
+        # Explicit additions must obey the same device guards as changed cases,
+        # including methods without an iPad marker in their names.
+        ui = {test for test in additions if test.startswith("TiebaPureUITests/")}
+        if ui:
+            for path in Path("TiebaPureUITests").rglob("*.swift"):
+                ui.difference_update(test_bodies("TiebaPureUITests", path.read_text(encoding="utf-8")))
+            require(not ui, f"无法在默认 iPhone 模拟器上运行：{sorted(ui)}")
+        tests.extend(additions)
     return sorted(groups), list(dict.fromkeys(tests))
 
 

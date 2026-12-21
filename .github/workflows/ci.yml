@@ -179,8 +179,8 @@ jobs:
         with:
           name: TiebaPure-unsigned-ipa
           path: build
-      - name: Test the release checks
-        run: python3 -B -m unittest discover -s scripts -p 'test_release.py'
+      - name: Test the shared release checks
+        run: python3 -B -m unittest discover -b -s scripts -p 'test_*release.py'
       - name: Generate Chinese notes and verify new or existing release
         env:
           GH_TOKEN: ${{ github.token }}

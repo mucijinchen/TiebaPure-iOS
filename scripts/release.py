@@ -23,6 +23,7 @@ SUMS = "SHA256SUMS.txt"
 NOTES = "release-notes.md"
 APP = "Payload/TiebaPure.app/"
 EXT = APP + "PlugIns/TiebaPureOpenIn.appex/"
+STABLE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 
 
 def require(condition, reason):
@@ -84,13 +85,26 @@ def changes(log):
     return "\n".join(dict.fromkeys(lines)) or "- 具体变更请查看本次提交记录。"
 
 
-def release_notes(version, build, sha, digest):
+def version_number(version):
+    return tuple(map(int, version.split(".")))
+
+
+def previous_local_tag(version, sha):
+    # Offline preparation has no GitHub credentials. Consider only reachable
+    # stable versions below the target, even when a beta is the closest tag.
+    tags = git("tag", "--merged", sha, "--list", "v*").splitlines()
+    candidates = [t for t in tags if STABLE_TAG.fullmatch(t)
+                  and version_number(t[1:]) < version_number(version)]
+    return max(candidates, key=lambda t: version_number(t[1:]), default=None)
+
+
+def release_notes(version, build, sha, digest, previous=None):
     tag = "v" + version
-    previous = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", tag, "--always", sha)
-    has_previous = previous.startswith("v")
-    scope = [f"{previous}..{sha}"] if has_previous else ["-n", "10", sha]
-    log = git("log", "--reverse", "--no-merges", "--format=%B%x00", *scope)
-    history = f"{WEB}/compare/{previous}...{tag}" if has_previous else f"{WEB}/commits/{sha}"
+    # Publication passes the official stable release already checked by the gate.
+    previous = previous or previous_local_tag(version, sha)
+    scope = f"refs/tags/{previous}..{sha}" if previous else sha
+    log = git("log", "--reverse", "--no-merges", "--format=%B%x00", scope)
+    history = f"{WEB}/compare/{previous}...{tag}" if previous else f"{WEB}/commits/{sha}"
     url = f"{WEB}/releases/download/{tag}"
     return f"""## {version}（{build}）更新日志
 
@@ -154,29 +168,76 @@ def verify(release, version, build, sha, expected_digest=None):
             print(f"[下载已核验的 {tag}（{build}）IPA]({WEB}/releases/download/{tag}/{IPA})\n", file=summary)
 
 
-def run(mode, directory):
-    version, build = project_version()
-    tag = "v" + version
-    sha = git("rev-parse", "HEAD")
-    endpoint = f"releases/tags/{tag}"
-    if mode != "prepare":
-        release = api(endpoint)
-        if release or mode == "verify":
-            # Rebuilds can differ byte-for-byte. Check the published pair and
-            # source revision without uploading or overwriting either asset.
-            verify(release, version, build, sha)
-            return
-        if api(f"git/ref/tags/{tag}"):
-            require(api(f"commits/{tag}")["sha"] == sha, f"{tag} 已指向其他提交，停止发布")
+def latest_tag():
+    latest = api("releases/latest")
+    require(latest and not latest.get("draft") and not latest.get("prerelease")
+            and STABLE_TAG.fullmatch(latest["tag_name"]), "无法确认上一正式版本")
+    return latest["tag_name"]
 
+
+def current_target():
+    return (*project_version(), git("rev-parse", "HEAD"))
+
+
+def checked_tag(tag, head):
+    source = git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
+    require(git("merge-base", source, head) == source, f"{tag} 不在 main 历史中")
+    return source
+
+
+def check_version(version, build, head):
+    """Both workflows use the same gate before a release can be created."""
+    tag = "v" + version
+    require(api("commits/main")["sha"] == head, "main 已更新，请在最新提交上重新运行")
+    existing = api(f"releases/tags/{tag}")
+    if existing:
+        # Workflow or documentation commits can follow the release without a version bump.
+        source = checked_tag(tag, head)
+        changed = git("diff", "--name-only", source, head, "--", "TiebaPure", "TiebaPureOpenIn",
+                      "TiebaPure.xcodeproj", "project.yml", "Protos", "LICENSE", "LICENSES")
+        require(not changed, f"{tag} 已发布且应用有新改动，请升级版本和构建号")
+        verify(existing, version, build, source)
+        print(f"{tag} 已发布，跳过发布，不改动标签或附件")
+        return True, tag
+
+    require(not api(f"git/ref/tags/{tag}"), f"{tag} 已存在但没有正式 Release，停止自动发布")
+    previous = latest_tag()
+    checked_tag(previous, head)
+    old_version, old_build = project_version("refs/tags/" + previous)
+    require(previous == "v" + old_version and
+            version_number(version) > version_number(old_version)
+            and int(build) > int(old_build), f"版本和构建号必须高于 {previous} ({old_build})")
+    print(f"待发布 {tag} ({build})，提交 {head}")
+    return False, previous
+
+
+def prepare(directory, version, build, sha, previous=None):
     ipa, sums, notes = (directory / name for name in (IPA, SUMS, NOTES))
     digest = validate_ipa(ipa.read_bytes(), version, build)
     sums.write_text(f"{digest}  {IPA}\n", encoding="utf-8")
-    notes.write_text(release_notes(version, build, sha, digest), encoding="utf-8")
-    if mode == "publish":
-        subprocess.run(["gh", "release", "create", tag, str(ipa), str(sums), "--repo", REPO,
-                        "--target", sha, "--title", f"TiebaPure {version}", "--notes-file", str(notes)], check=True)
-        verify(api(endpoint), version, build, sha, digest)
+    notes.write_text(release_notes(version, build, sha, digest, previous), encoding="utf-8")
+    return digest
+
+
+def publish_new(directory, version, build, sha, previous):
+    tag = "v" + version
+    digest = prepare(directory, version, build, sha, previous)
+    subprocess.run(["gh", "release", "create", tag, str(directory / IPA), str(directory / SUMS),
+                    "--repo", REPO, "--target", sha, "--title", f"TiebaPure {version}",
+                    "--notes-file", str(directory / NOTES)], check=True)
+    verify(api(f"releases/tags/{tag}"), version, build, sha, digest)
+
+
+def run(mode, directory):
+    version, build, sha = current_target()
+    if mode == "prepare":
+        prepare(directory, version, build, sha)
+        return
+    require(mode in ("verify", "publish"), "未知发布模式")
+    exists, previous = check_version(version, build, sha)
+    if not exists:
+        require(mode == "publish", f"v{version} 未正式发布")
+        publish_new(directory, version, build, sha, previous)
 
 
 if __name__ == "__main__":

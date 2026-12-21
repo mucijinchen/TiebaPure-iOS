@@ -49,6 +49,11 @@ GROUPS = {
         "TiebaPureTests/HomeNavigationTests/testHomeReselectIsHandledBeforeNativeNavigationCanChange",
         "TiebaPureTests/NavigationSourceLifecycleTests/testLocalDestinationKeepsSourceAliveUntilItReappears",
     ],
+    "split": [
+        "TiebaPureTests/TiebaPureSmokeTests/testReaderSplitColumnWidthUsesLandscapeSpaceWithoutStarvingDetail",
+        "TiebaPureTests/TiebaPureSmokeTests/testReaderSplitColumnWidthChangesContinuouslyAndPreservesNarrowDetail",
+        "TiebaPureTests/TiebaPureSmokeTests/testReaderSplitThreadRoutePreservesValidatedOwnThreadDeletionTarget",
+    ],
     "forum": [
         "TiebaPureTests/TiebaPureSmokeTests/testForumThreadsRequestKeySeparatesAccountForumCategoryAndPage",
         "TiebaPureTests/SearchAPITests/testForumCategoryProtobufRequestEncodesFirstPageAndPaginationFields",
@@ -90,6 +95,14 @@ GROUPS = {
         "TiebaPureTests/FixtureDecodingTests/testHandCraftedPersonalizedWireBytesDecodeThreadAndAuthor",
         "TiebaPureTests/FixtureDecodingTests/testRequestSchemasPreserveFieldNumbersWireTypesAndPresence",
     ],
+    "http": [
+        "TiebaPureTests/SearchAPITests/testGlobalSearchMapsReplyResultAndMedia",
+        "TiebaPureTests/MessageAPITests/testReplyMessagesPostsSignedFormToReplyMePath",
+        "TiebaPureTests/MultipartFormDataTests/testRequestBuilderAddsSTokenAndSerializedProtobuf",
+        "TiebaPureTests/SecurityRegressionTests/testBoundedResponseRejectsDeclaredOverflow",
+        "TiebaPureTests/SecurityRegressionTests/testBoundedResponseRejectsAccumulatedOverflowWithoutDeclaredLength",
+        "TiebaPureTests/SecurityRegressionTests/testBoundedResponsePropagatesCancellation",
+    ],
     "storage": [
         "TiebaPureTests/FileOrderedCollectionPersistenceTests/testAdaptersPersistIndependentOrderedSnapshotsAcrossReopen",
         "TiebaPureTests/StateRegressionTests/testBrowsingHistoryPersistsDeduplicatesLimitsAndDeletes",
@@ -117,16 +130,34 @@ GROUPS = {
         "TiebaPureUITests/TiebaPureUITests/testFullScreenImageOffersDownloadAndTapReturnsToSource",
     ],
     "voice": [
+        "TiebaPureTests/VoicePlaybackCoordinatorTests/testTogglePausesResumesAndCompletionCanReplay",
+        "TiebaPureTests/VoicePlaybackCoordinatorTests/testLateFirstResponseCannotReplaceSecondVoice",
+        "TiebaPureTests/VoicePlaybackCoordinatorTests/testBackgroundCancelsLoadingAndLateResponseCannotStartPlayback",
         "TiebaPureTests/VoicePlaybackControlTests/testIdlePresentationUsesFixtureDurationAndRequiresExplicitTap",
         "TiebaPureTests/VoicePlaybackControlTests/testLoadingPresentationExposesBoundedPercentageAndDisablesDuplicateTap",
+    ],
+    "voiceClient": [
+        "TiebaPureTests/VoiceAudioClientTests/testClientAcceptsAudioAndOctetStreamMIMETypes",
+        "TiebaPureTests/VoiceAudioClientTests/testClientRejectsDeclaredAndStreamedOverflow",
+        "TiebaPureTests/VoiceAudioClientTests/testClientRejectsBadStatusAndEmptyAudio",
     ],
 }
 
 
-def offline_method(test):
-    return bool(re.fullmatch(r"TiebaPure(?:UI)?Tests/[A-Za-z_]\w*/test\w+", test, re.ASCII)
-                and "/AnonymousLiveSmokeTests/" not in test and "/testLive" not in test
-                and "/testIPad" not in test)
+def offline_method(test, body=()):
+    if not re.fullmatch(r"TiebaPure(?:UI)?Tests/[A-Za-z_]\w*/test\w+", test, re.ASCII):
+        return False
+    if "/AnonymousLiveSmokeTests/" in test or "/testLive" in test or "ipad" in test.lower():
+        return False
+    # The quick runner is a stock iPhone on iOS 26. Dedicated UI configurations
+    # stay in their own jobs. Never turn a skip into a pass in check_results.
+    if test.startswith("TiebaPureUITests/"):
+        if "/testPreIOS26" in test or "/testReduceMotion" in test:
+            return False
+        code = "\n".join(body)
+        if "XCTSkip" in code and re.search(r"userInterfaceIdiom|\.pad\b|isReduceMotionEnabled|#unavailable", code):
+            return False
+    return True
 
 
 def select_tests(selection):

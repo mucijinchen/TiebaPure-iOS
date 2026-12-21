@@ -32,15 +32,15 @@ class GateTests(unittest.TestCase):
         self.source = "b" * 40
         self.endpoints = {"commits/main": {"sha": self.head},
                           "releases/latest": {"tag_name": "v1.4.18"}}
-        self.git = self.mock("git", side_effect=lambda cmd, *args: {
+        self.git = self.mock("release.git", side_effect=lambda cmd, *args: {
             "rev-parse": self.source if "--verify" in args else self.head,
             "diff": "", "merge-base": self.source,
         }[cmd])
-        self.mock("api", side_effect=self.endpoints.get)
+        self.mock("release.api", side_effect=self.endpoints.get)
         self.version = self.mock("release.project_version", side_effect=lambda ref=None:
                                  ("1.4.18", "62") if ref else ("1.4.19", "63"))
         self.verify = self.mock("release.verify")
-        self.publish = self.mock("release.run")
+        self.publish = self.mock("release.publish_new")
         self.plan = self.mock("plan", return_value=quick_tests.GROUPS["safari"])
 
     def mock(self, name, **kwargs):
@@ -80,7 +80,7 @@ class GateTests(unittest.TestCase):
             quick.preflight("verify", "safari")
         self.publish.assert_not_called()
         self.run_publish_job()
-        self.publish.assert_called_once_with("publish", Path("build"))
+        self.publish.assert_called_once_with(Path("build"), "1.4.19", "63", self.head, "v1.4.18")
 
     def test_another_run_wins_during_build(self):
         self.assertTrue(quick.preflight("publish", "safari"))
@@ -92,7 +92,9 @@ class GateTests(unittest.TestCase):
     def test_reject_moved_main_or_orphan_tag_or_reused_build(self):
         for path, value in [("commits/main", {"sha": self.source}),
                             ("git/ref/tags/v1.4.19", {"ref": "refs/tags/v1.4.19"}),
-                            ("releases/latest", None)]:
+                            ("releases/latest", None),
+                            ("releases/latest", {"tag_name": "v1.4.19-beta"}),
+                            ("releases/latest", {"tag_name": "v1.4.18", "prerelease": True})]:
             with patch.dict(self.endpoints, {path: value}), self.assertRaises(ValueError):
                 self.run_publish_job()
         self.version.side_effect = [("1.4.19", "62"), ("1.4.18", "62")]

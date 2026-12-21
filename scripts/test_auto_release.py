@@ -8,10 +8,52 @@ from unittest.mock import patch
 
 import affected_tests
 import quick_release
+import release
 from quick_tests import GROUPS, select_tests
 
 
 class RuleTests(unittest.TestCase):
+    def test_core_changes_exercise_the_implementation(self):
+        expectations = {
+            "Features/Voice/VoicePlaybackCoordinator": ["VoicePlaybackCoordinatorTests/testLateFirstResponseCannotReplaceSecondVoice",
+                                                        "VoicePlaybackCoordinatorTests/testTogglePausesResumesAndCompletionCanReplay"],
+            "Features/Voice/VoiceAudioClient": ["VoiceAudioClientTests/testClientRejectsDeclaredAndStreamedOverflow"],
+            "Core/Network/TiebaHTTPClient": ["SearchAPITests/testGlobalSearchMapsReplyResultAndMedia",
+                                            "MessageAPITests/testReplyMessagesPostsSignedFormToReplyMePath",
+                                            "SecurityRegressionTests/testBoundedResponsePropagatesCancellation"],
+            "Core/UI/ReaderSplitLayout": ["TiebaPureSmokeTests/testReaderSplitColumnWidthUsesLandscapeSpaceWithoutStarvingDetail",
+                                          "TiebaPureSmokeTests/testReaderSplitThreadRoutePreservesValidatedOwnThreadDeletionTarget"],
+        }
+        for path, methods in expectations.items():
+            with self.subTest(path=path):
+                groups = affected_tests.feature_groups(f"TiebaPure/{path}.swift", [])
+                selected = select_tests(",".join(groups))
+                for method in methods:
+                    self.assertIn("TiebaPureTests/" + method, selected)
+
+    def test_iphone_plan_rejects_device_specific_and_guarded_ui_cases(self):
+        path = "TiebaPureUITests/TiebaPureUITests.swift"
+        source = Path(path).read_text(encoding="utf-8")
+        for method in ("testIssue54IPadSubpostTextSelectionStaysResponsive",
+                       "testIssue60IPadTitleAndMainPostSelectionStayResponsive",
+                       "testPreIOS26NavigationRemainsResponsiveWithoutRecognizerOverride",
+                       "testReduceMotionKeepsRefreshIndicatorStatic"):
+            with self.subTest(method=method):
+                modified = source.replace(f"func {method}()", f"func {method}( )")
+                self.assertNotEqual(source, modified)
+                self.assertEqual(affected_tests.changed_methods(path, source, modified), [])
+                with self.assertRaises(ValueError):
+                    select_tests(f"TiebaPureUITests/TiebaPureUITests/{method}")
+        mixed = """final class ExampleTests: XCTestCase {
+    func testTabletOnly() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("tablet") }
+    }
+    func testPhone() {}
+}
+"""
+        self.assertEqual(affected_tests.changed_methods(path, "", mixed),
+                         ["TiebaPureUITests/ExampleTests/testPhone"])
+
     def test_every_preset_is_an_offline_method_in_its_actual_suite(self):
         known = {}
         for target in ("TiebaPureTests", "TiebaPureUITests"):
@@ -76,6 +118,39 @@ class RangeTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "fixture")
 
+    def test_beta_and_rc_tags_do_not_truncate_notes(self):
+        for note, tag in [("恢复备份", "v1.4.20-beta"), ("改进语音", "v1.4.20-rc.1"),
+                          ("完善分屏", "v1.4.20")]:
+            self.saved.write_text(note)
+            self.git("commit", "-qam", "更新：" + note)
+            self.git("tag", tag)
+        notes = release.release_notes("1.4.20", "64", "HEAD", "0" * 64)
+        self.assertIn("v1.4.19...v1.4.20", notes)
+        self.assertIn("- 恢复备份\n- 改进语音\n- 完善分屏", notes)
+
+    def test_ordinary_and_quick_ci_both_accept_a_workflow_only_commit(self):
+        Path("README.md").write_text("说明")
+        self.commit()
+        head = release.git("rev-parse", "HEAD")
+        tag_sha = release.git("rev-parse", "v1.4.19")
+        existing = {"tag_name": "v1.4.19"}
+        endpoints = {"commits/main": {"sha": head}, "releases/tags/v1.4.19": existing}
+        with patch("release.project_version", return_value=("1.4.19", "63")), \
+                patch("release.api", side_effect=endpoints.get), patch("release.verify") as verify:
+            release.run("publish", Path("build"))
+            verify.assert_called_once_with(existing, "1.4.19", "63", tag_sha)
+            self.assertFalse(quick_release.preflight("publish"))
+            self.assertEqual(verify.call_count, 2)
+            verify.assert_called_with(existing, "1.4.19", "63", tag_sha)
+            self.saved.write_text("let count = 2")
+            self.commit()
+            endpoints["commits/main"]["sha"] = release.git("rev-parse", "HEAD")
+            with self.assertRaisesRegex(ValueError, "升级"):
+                release.run("publish", Path("build"))
+            with self.assertRaisesRegex(ValueError, "升级"):
+                quick_release.preflight("publish")
+            self.assertEqual(verify.call_count, 2)
+
     def test_full_range_including_rename_and_version_only_final_commit(self):
         new = Path("TiebaPure/Features/Compose/ContentComposerView.swift")
         new.parent.mkdir(parents=True)
@@ -106,6 +181,23 @@ class RangeTests(unittest.TestCase):
         self.assertEqual(affected_tests.select_changes("HEAD^", "HEAD")[1],
                          ["TiebaPureTests/ExampleTests/testEdit"])
 
+    def test_extra_methods_cannot_reintroduce_a_tablet_only_case(self):
+        path = Path("TiebaPureUITests/ExampleTests.swift")
+        path.parent.mkdir()
+        path.write_text("""final class ExampleTests: XCTestCase {
+    func testTablet() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("tablet") }
+    }
+    func testPhone() {}
+}
+""")
+        self.commit()
+        suite = "TiebaPureUITests/ExampleTests/"
+        with self.assertRaisesRegex(ValueError, "iPhone"):
+            affected_tests.select_changes("v1.4.19", "HEAD", suite + "testTablet")
+        self.assertEqual(affected_tests.select_changes("v1.4.19", "HEAD", suite + "testPhone")[1],
+                         [suite + "testPhone"])
+
     def test_version_only_and_non_version_project_changes(self):
         self.project.write_text("MARKETING_VERSION: 1.4.20\nCURRENT_PROJECT_VERSION: 64\n")
         self.commit()
@@ -124,8 +216,9 @@ class RangeTests(unittest.TestCase):
             summary.write_text("")
             with patch.dict(os.environ, RELEASE_MODE=mode, EXTRA_TESTS="", GITHUB_OUTPUT=str(output),
                             GITHUB_STEP_SUMMARY=str(summary)), patch("sys.argv", ["quick_release.py", "preflight"]), \
-                    patch("quick_release.api", return_value={"tag_name": "v1.4.19"}), \
-                    patch("quick_release.check_version", return_value=(False, "v1.4.19")), \
+                    patch("release.api", return_value={"tag_name": "v1.4.19"}), \
+                    patch("release.current_target", return_value=("1.4.20", "64", "HEAD")), \
+                    patch("release.check_version", return_value=(False, "v1.4.19")), \
                     patch("quick_release.release.run") as publish:
                 quick_release.main()
             publish.assert_not_called()

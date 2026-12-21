@@ -74,14 +74,14 @@ xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
 | `publish` | 已发布则核验后结束。新版本通过自动选测后打包、发布、回下载核验，并在摘要里提供 IPA 直链 |
 
 1. 发布新版本前，同步提高主程序与扩展的版本、构建号，更新 `project.yml` 和 Xcode 工程。若本次只走快速发布，在推送到 `main` 的提交消息中加入 `[skip ci]`，避免同时触发完整 CI。
-2. 在提交正文中为每条说明单独写一行 `更新：改进备份恢复提示`。工作流汇总上个版本以来的说明，缺少说明时采用中文提交标题，去重后附上变更链接和校验值。
+2. 在提交正文中为每条说明单独写一行 `更新：改进备份恢复提示`。发布日志从上一次正式发布开始汇总，中途的 Beta、RC 标签不会截断记录。缺少说明时采用中文提交标题，去重后附上变更链接和校验值。
 3. 选择 `publish` 即可。命令行可用 `gh workflow run quick-release.yml --ref main -f mode=publish`。
 
 [选测脚本](scripts/affected_tests.py) 比较最近正式版标签与本次提交之间的全部改动。按文件路径和改动内容合并[功能组](scripts/quick_tests.py)，加入新增或修改的离线 iPhone XCTest 方法，再去重。改名同时检查新旧路径。单纯提高版本号不会扩大选测范围。未识别的应用模块会追加启动和 Safari 分享检查。只有打包、文档或版本变更时检查 Safari 分享。新功能可在上述两个脚本中补充对应规则和用例。
 
-预检生成清单并传给 Mac。可选的 `tests` 参数仅追加用例，例如 `backup,typography` 或具体的 `Target/Class/testMethod`。不会运行真实账号、线上冒烟或 iPad 专属测试。实际通过清单必须与计划一致，漏跑、跳过或失败均停止打包。
+预检生成清单并传给 Mac。语音播放和下载、HTTP 请求、分屏列宽和路由均有对应的离线测试。可选的 `tests` 参数仅追加用例，例如 `backup,typography` 或具体的 `Target/Class/testMethod`。快速发布排除真实账号、线上冒烟以及要求 iPad、旧版 iOS 或开启“减弱动态效果”的专用用例。实际通过清单必须与计划一致，漏跑、跳过或失败均停止打包。
 
-正式发布前会再次检查主分支和标签。发现同版本应用改动、孤立标签或错误附件时停止，不覆盖已有文件。发布后会从公开下载地址重新获取 `TiebaPure-unsigned.ipa` 和 `SHA256SUMS.txt`，核对 GitHub 记录、原始 IPA 摘要、版本、可执行文件和 Safari 分享扩展。若回下载暂时失败，可用 `verify` 复核。
+普通 CI 和快速发布共用版本检查。仅文档、测试或工作流有变动时，按已有正式标签核验附件。发现同版本应用改动、孤立标签或错误附件时停止，不覆盖已有文件。发布后会从公开下载地址重新获取 `TiebaPure-unsigned.ipa` 和 `SHA256SUMS.txt`，核对 GitHub 记录、原始 IPA 摘要、版本、可执行文件和 Safari 分享扩展。若回下载暂时失败，可用 `verify` 复核。
 
 ## 开源许可
 

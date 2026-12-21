@@ -47,8 +47,12 @@ class ReleaseTests(unittest.TestCase):
         self.update_assets()
         self.api = self.mock("api", side_effect=lambda path: self.meta if "releases/" in path else {"sha": self.sha})
         self.mock("download", side_effect=lambda tag, name: self.data[name])
-        self.mock("git", return_value=self.sha)
-        self.mock("project_version", return_value=("1.4.19", "63"))
+        self.git = self.mock("git", side_effect=lambda cmd, *args: {
+            "rev-parse": self.sha, "merge-base": self.sha, "diff": "",
+            "log": "调整\n更新：支持大字号\n更新：预览删除数量",
+        }[cmd])
+        self.mock("project_version", side_effect=lambda ref=None:
+                  ("1.4.18", "62") if ref else ("1.4.19", "63"))
         self.create = self.mock("subprocess.run")
 
     def mock(self, name, **kwargs):
@@ -82,8 +86,11 @@ class ReleaseTests(unittest.TestCase):
         self.create.assert_not_called()
 
     def test_wrong_tag_or_network_failure_prevents_publish(self):
-        self.api.side_effect = [None, {"ref": "tag"}, {"sha": "wrong"}]
+        self.api.side_effect = [{"sha": self.sha}, self.meta, {"sha": "wrong"}]
         with self.assertRaisesRegex(ValueError, "其他提交"):
+            release.run("publish", self.path)
+        self.api.side_effect = [{"sha": self.sha}, None, {"ref": "tag"}]
+        with self.assertRaisesRegex(ValueError, "没有正式 Release"):
             release.run("publish", self.path)
         self.api.side_effect = TimeoutError()
         with self.assertRaises(TimeoutError):
@@ -92,9 +99,11 @@ class ReleaseTests(unittest.TestCase):
 
     def test_new_release_publishes_once_and_checks_download(self):
         (self.path / release.IPA).write_bytes(self.data[release.IPA])
-        self.api.side_effect = [None, None, self.meta, {"sha": self.sha}]
-        with patch("release.git", side_effect=[self.sha, "v1.4.18", "调整\n更新：支持大字号\n更新：预览删除数量"]):
-            release.run("publish", self.path)
+        self.api.side_effect = [{"sha": self.sha}, None, None, {"tag_name": "v1.4.18"},
+                                self.meta, {"sha": self.sha}]
+        release.run("publish", self.path)
+        self.git.assert_any_call("log", "--reverse", "--no-merges", "--format=%B%x00",
+                                 f"refs/tags/v1.4.18..{self.sha}")
         self.create.assert_called_once()
         args = self.create.call_args.args[0]
         self.assertIn("v1.4.19", args)
