@@ -370,6 +370,24 @@ final class ContentSubmissionCoordinatorTests: XCTestCase {
         try await second.value
     }
 
+    func testFavoriteBatchContinuesAfterObserverCancellation() async throws {
+        let coordinator = ContentSubmissionCoordinator(api: SubmissionAPISpy(delayNanoseconds: 0))
+        let account = makeAccount()
+        let spy = ControlledAccountWriteSpy()
+        let writer = try coordinator.startFavoriteRemoval(account: account, threadIDs: [1, 2]) { id in
+            if id == 1 { try await spy.run() } else { await spy.recordAdditionalWrite() }
+        }
+        let observer = Task { _ = await writer.result }
+        await spy.waitForFirstWrite()
+        observer.cancel()
+        XCTAssertThrowsError(try coordinator.startFavoriteRemoval(account: account, threadIDs: [2]) { _ in })
+        await spy.releaseFirstWrite()
+        await coordinator.waitForThreadFavoriteWrites(account: account)
+        try await writer.value
+        let count = await spy.writeCount()
+        XCTAssertEqual(count, 2)
+    }
+
     func testFavoriteReadBarrierWaitsForDispatchedWriteToFinish() async throws {
         let coordinator = ContentSubmissionCoordinator(
             api: SubmissionAPISpy(delayNanoseconds: 0)

@@ -440,6 +440,7 @@ struct ThreadFavoritesView: View {
     }
 
     private func loadMore() async {
+        guard pendingRemoteRemovalThreadIDs.isEmpty else { return }
         await loader.loadMore(account: account, api: environment.api)
         loader.remove(threadIDs: pendingRemoteRemovalThreadIDs)
     }
@@ -469,59 +470,45 @@ struct ThreadFavoritesView: View {
         guard let account, threadIDs.isEmpty == false else { return }
         let targets = loader.favorites.filter { threadIDs.contains($0.threadID) }
         guard targets.isEmpty == false else { return }
-        // The rows leave right away and come back only if the service refuses.
-        loader.remove(threadIDs: threadIDs)
-        selectedThreadIDs.subtract(threadIDs)
-        if visibleFavorites.isEmpty {
-            editMode?.wrappedValue = .inactive
-        }
-
         let api = environment.api
         let coordinator = environment.contentSubmissionCoordinator
+        let writer: Task<Void, Error>
+        let postIDs = Dictionary(targets.map { ($0.threadID, $0.markedPostID ?? 0) },
+                                 uniquingKeysWith: { first, _ in first })
+        do {
+            writer = try coordinator.startFavoriteRemoval(
+                account: account, threadIDs: targets.map(\.threadID)
+            ) { threadID in
+                try await api.setAccountThreadFavorite(
+                    account: account, threadID: threadID,
+                    postID: postIDs[threadID] ?? 0, favorited: false
+                )
+            }
+        } catch {
+            removalError = ReaderErrorMessage.message(for: error)
+            return
+        }
+
+        loader.cancel()
+        loader.remove(threadIDs: threadIDs)
+        selectedThreadIDs.subtract(threadIDs)
+        if visibleFavorites.isEmpty { editMode?.wrappedValue = .inactive }
         let submittedSession = account.sessionIdentity
         let operation = removalOperations.begin()
         pendingRemoteRemovalThreadIDs.formUnion(threadIDs)
         let task = Task {
-            var failure: Error?
-            do {
-                for target in targets {
-                    try await coordinator.performAccountWrite(
-                        account: account,
-                        target: .threadFavorite(target.threadID)
-                    ) {
-                        try await api.setAccountThreadFavorite(
-                            account: account,
-                            threadID: target.threadID,
-                            postID: target.markedPostID ?? 0,
-                            favorited: false
-                        )
-                    }
-                    try Task.checkCancellation()
-                }
-            } catch is CancellationError {
-                // The registered write survives a view dismissal; account
-                // replacement additionally cancels it through the write barrier.
-            } catch {
-                failure = error
-            }
-
-            guard removalIsCurrent(operation: operation, session: submittedSession) else {
-                return
-            }
+            let result = await writer.result
+            guard removalIsCurrent(operation: operation, session: submittedSession) else { return }
             pendingRemoteRemovalThreadIDs.subtract(threadIDs)
-
-            if let failure {
-                removalError = ReaderErrorMessage.message(for: failure)
-                await loader.reload(account: account, api: api)
-                guard removalIsCurrent(operation: operation, session: submittedSession) else {
-                    return
-                }
-                // Another independent batch may still be in flight while the
-                // authoritative reload completes. Keep those rows optimistic.
-                loader.remove(threadIDs: pendingRemoteRemovalThreadIDs)
+            if case .failure(let error) = result {
+                removalError = ReaderErrorMessage.message(for: error)
             }
             removalOperations.finish(operation)
             removalTasks[operation.id] = nil
+            // Deletions shift Baidu's numbered pages, even after partial success.
+            if pendingRemoteRemovalThreadIDs.isEmpty {
+                await reloadAfterPendingFavoriteWrites(account: account)
+            }
         }
         removalTasks[operation.id] = task
     }

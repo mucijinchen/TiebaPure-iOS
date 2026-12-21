@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct AboutView: View {
-    private let sourceURL = URL(string: "https://github.com/infinityf4p/TiebaPure-iOS")!
+    private let sourceURL = URL(string: "https://github.com/mucijinchen/TiebaPure-iOS")!
     private let authorURL = URL(string: "https://github.com/infinityf4p")!
     private let gplURL = URL(string: "https://www.gnu.org/licenses/gpl-3.0.html")!
     private let swiftProtobufLicenseURL = URL(
@@ -12,7 +12,7 @@ struct AboutView: View {
         Form {
             Section("TiebaPure") {
                 LabeledContent("版本", value: versionText)
-                LabeledContent("项目作者") {
+                LabeledContent("原项目作者") {
                     Link("infinityf4p", destination: authorURL)
                 }
                 Text("以浏览为主的非官方百度贴吧客户端；登录后支持关注、点赞，以及实验性的发帖与回复。与百度公司及贴吧官方无隶属、授权或认可关系。")

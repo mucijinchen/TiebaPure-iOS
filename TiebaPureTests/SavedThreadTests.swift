@@ -378,15 +378,57 @@ final class SavedThreadTests: XCTestCase {
             sourceIdentities: ["voice:" + String(repeating: "d", count: 32)],
             kind: .audio,
             fileName: String(repeating: "a", count: 64) + ".audio",
-            byteCount: SavedThreadPolicy.maximumBackupBytes + 1,
+            byteCount: 129 * 1_024 * 1_024,
             sha256: String(repeating: "a", count: 64)
         )]
 
         XCTAssertThrowsError(
-            try SavedThreadBackupDocument(snapshots: [snapshot], mediaStore: store.mediaStore)
+            try store.mediaStore.backupFiles(for: snapshot, maximumTotalByteCount: 128 * 1_024 * 1_024)
         ) { error in
             XCTAssertEqual(error as? SavedThreadError, .backupStorageLimitExceeded)
         }
+    }
+
+    func testFullThreadFitsBackupBudget() {
+        XCTAssertGreaterThanOrEqual(SavedThreadPolicy.maximumBackupBytes,
+                                    SavedThreadPolicy.maximumMediaBytesPerThread + SavedThreadPolicy.maximumStorageByteCount)
+    }
+
+    func testOverflowMergePreservesExistingThread() async throws {
+        let directory = try makeTemporaryDirectory()
+        let store = SavedThreadStore(baseDirectoryURL: directory)
+        let original = try await capturedSnapshot()
+        try store.importBackup(snapshots: [original], mediaFiles: [:], replacingExisting: true)
+        let incoming = (1...SavedThreadPolicy.maximumSavedThreads).map { offset in
+            var copy = original
+            copy.thread.id += Int64(offset)
+            for index in copy.posts.indices { copy.posts[index].post.threadID = copy.thread.id }
+            return copy
+        }
+        do {
+            try await store.importBackupWithoutBlocking(snapshots: incoming, mediaFiles: [:], replacingExisting: false)
+            XCTFail("Overflow merge should be rejected")
+        } catch {
+            XCTAssertEqual(error as? SavedThreadError, .mergeCapacityExceeded)
+        }
+        XCTAssertEqual(SavedThreadStore(baseDirectoryURL: directory).entries.map(\.id), [original.id])
+    }
+
+    func testMappedPackageLoadsSingleThreadAndMedia() async throws {
+        var snapshot = try await capturedSnapshot()
+        let payload = Data("round trip".utf8)
+        let asset = mediaAsset(data: payload, source: "voice:" + String(repeating: "c", count: 32))
+        snapshot.mediaMode = .complete
+        snapshot.mediaAssets = [asset]
+        let package = try makeTemporaryDirectory()
+        let media = package.appendingPathComponent("Media/\(snapshot.id)", isDirectory: true)
+        try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
+        try payload.write(to: media.appendingPathComponent(asset.fileName))
+        let manifest = TestBackupManifest(formatVersion: 1, exportedAt: Date(), snapshots: [snapshot])
+        try JSONEncoder().encode(manifest).write(to: package.appendingPathComponent("manifest.json"))
+        let document = try SavedThreadBackupDocument.load(from: package)
+        XCTAssertEqual(document.snapshots.map(\.id), [snapshot.id])
+        XCTAssertEqual(document.mediaFiles[snapshot.id]?[asset.fileName], payload)
     }
 
     func testBackupPreflightCountsHiddenFiles() throws {

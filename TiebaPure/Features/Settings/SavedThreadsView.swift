@@ -59,6 +59,10 @@ struct SavedThreadsView: View {
                                 SavedThreadRow(snapshot: snapshot)
                             }
                             .accessibilityIdentifier("saved-thread-\(snapshot.id)")
+                            .contextMenu {
+                                Button("导出此帖备份") { exportBackup([snapshot]) }
+                                    .disabled(isManagingBackup)
+                            }
                             .swipeActions(edge: .trailing) {
                                 Button("删除", role: .destructive) {
                                     remove(snapshot.id)
@@ -88,7 +92,7 @@ struct SavedThreadsView: View {
 
                     Divider()
 
-                    Button(action: exportBackup) {
+                    Button(action: { exportBackup(store.entries) }) {
                         Label("导出备份", systemImage: "square.and.arrow.up")
                     }
                     .disabled(store.entries.isEmpty || isManagingBackup)
@@ -146,7 +150,7 @@ struct SavedThreadsView: View {
             }
             Button("取消", role: .cancel) { pendingImport = nil }
         } message: {
-            Text("备份不包含账号登录状态。合并时，同一帖子保留保存时间较新的版本。")
+            Text("备份不包含账号登录状态。合并时，同一帖子保留保存时间较新的版本。超过 100 帖时将取消合并。替换会删除备份中没有的本地帖子及媒体。")
         }
         .confirmationDialog(
             "清空全部本地保存？",
@@ -244,10 +248,9 @@ struct SavedThreadsView: View {
         }
     }
 
-    private func exportBackup() {
+    private func exportBackup(_ snapshots: [SavedThreadSnapshot]) {
         guard isManagingBackup == false else { return }
         isManagingBackup = true
-        let snapshots = store.entries
         let mediaStore = store.mediaStore
         Task {
             do {
@@ -519,7 +522,7 @@ struct SavedThreadBackupDocument: FileDocument {
             snapshots: self.snapshots,
             exportedAt: Date()
         ).count
-        guard manifestByteCount < SavedThreadPolicy.maximumBackupBytes else {
+        guard manifestByteCount <= SavedThreadPolicy.maximumStorageByteCount else {
             throw SavedThreadError.backupStorageLimitExceeded
         }
         var files: [Int64: [String: Data]] = [:]
@@ -645,7 +648,22 @@ struct SavedThreadBackupDocument: FileDocument {
                 }
             }
         }
-        return try Self(fileWrapper: FileWrapper(url: url, options: [.immediate]))
+        // Avoid eagerly copying hundreds of MB of media into the app heap.
+        func mappedWrapper(_ item: URL, depth: Int) throws -> FileWrapper {
+            guard depth <= 3 else { throw SavedThreadError.invalidBackup }
+            let values = try item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey])
+            guard values.isSymbolicLink != true else { throw SavedThreadError.invalidBackup }
+            if values.isDirectory == true {
+                var children: [String: FileWrapper] = [:]
+                for child in try fileManager.contentsOfDirectory(at: item, includingPropertiesForKeys: nil) {
+                    children[child.lastPathComponent] = try mappedWrapper(child, depth: depth + 1)
+                }
+                return FileWrapper(directoryWithFileWrappers: children)
+            }
+            guard values.isRegularFile == true else { throw SavedThreadError.invalidBackup }
+            return FileWrapper(regularFileWithContents: try Data(contentsOf: item, options: .mappedIfSafe))
+        }
+        return try Self(fileWrapper: mappedWrapper(url, depth: 0))
     }
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
@@ -661,6 +679,7 @@ struct SavedThreadBackupDocument: FileDocument {
         let entryCount = 2 + snapshots.count
             + mediaFiles.values.reduce(0) { $0 + $1.count }
         guard entryCount <= SavedThreadPolicy.maximumBackupEntries,
+              manifestData.count <= SavedThreadPolicy.maximumStorageByteCount,
               manifestData.count + mediaByteCount <= SavedThreadPolicy.maximumBackupBytes else {
             throw SavedThreadError.backupStorageLimitExceeded
         }

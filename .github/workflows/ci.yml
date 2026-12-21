@@ -47,6 +47,22 @@ jobs:
             test -only-testing:TiebaPureTests \
             -skip-testing:TiebaPureTests/AnonymousLiveSmokeTests
 
+      - name: Anonymous read-only Tieba checks
+        env:
+          TEST_RUNNER_RUN_ANONYMOUS_LIVE_SMOKE: "1"
+        run: |
+          set -eo pipefail
+          xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -derivedDataPath "$DERIVED_DATA" \
+            -parallel-testing-enabled NO \
+            test -only-testing:TiebaPureTests/AnonymousLiveSmokeTests \
+            -retry-tests-on-failure -test-iterations 2 | tee "$RUNNER_TEMP/live.log"
+          for test in testAnonymousDescendingRepliesStartFromLatestPage testAnonymousHomeForumSearchThreadAndMediaJourney; do
+            grep -E "$test.*passed" "$RUNNER_TEMP/live.log"
+          done
+
       - name: Verify iOS 16 compatibility linkage
         run: |
           APP="$DERIVED_DATA/Build/Products/Debug-iphonesimulator/TiebaPure.app"
@@ -87,6 +103,8 @@ jobs:
             -only-testing:TiebaPureUITests/TiebaPureUITests/testOwnProfileFollowingCountTracksNestedUnfollow \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testLoggedInUserCanUnfollowForumAndOpenFollowerList \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testFullScreenImageOffersDownloadAndTapReturnsToSource \
+            -only-testing:TiebaPureUITests/TiebaPureUITests/testThreadFavoritesFilterBatchDeleteKeepsHiddenFavorites \
+            -only-testing:TiebaPureUITests/TiebaPureUITests/testEmptyFilteredSearchKeepsControlsAvailable \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testLoggedInUserCanAcknowledgeComposeRiskSaveDraftAndPublishThread \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testLoggedInUserCanReplyToFloorAndReturnsToUpdatedSubpostList \
             -retry-tests-on-failure -test-iterations 2 \
@@ -130,3 +148,25 @@ jobs:
           test -f "$APP/SwiftProtobuf-Apache-2.0.txt"
           grep -Fq 'Apache License' "$APP/SwiftProtobuf-Apache-2.0.txt"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$APP/Info.plist")" = true
+
+      - name: Package tested device build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          APP="$DERIVED_DATA/Build/Products/Release-iphoneos/TiebaPure.app"
+          mkdir -p build/Payload
+          ditto "$APP" build/Payload/TiebaPure.app
+          cd build
+          test -x Payload/TiebaPure.app/TiebaPure
+          test -f Payload/TiebaPure.app/PlugIns/TiebaPureOpenIn.appex/Info.plist
+          zip -qry TiebaPure-unsigned.ipa Payload
+          unzip -tq TiebaPure-unsigned.ipa
+          shasum -a 256 TiebaPure-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: TiebaPure-unsigned-ipa
+          path: build/TiebaPure-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

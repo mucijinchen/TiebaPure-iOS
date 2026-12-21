@@ -122,6 +122,7 @@ enum SavedThreadError: LocalizedError, Equatable {
     case mediaDownloadFailed
     case mediaStorageLimitExceeded
     case backupStorageLimitExceeded
+    case mergeCapacityExceeded
     case invalidBackup
 
     var errorDescription: String? {
@@ -143,7 +144,9 @@ enum SavedThreadError: LocalizedError, Equatable {
         case .mediaStorageLimitExceeded:
             return "这个帖子的离线媒体超过 512 MB 保存上限。"
         case .backupStorageLimitExceeded:
-            return "备份内容超过 128 MB。请减少完整媒体保存后再试。"
+            return "备份超过容量上限。请长按帖子，逐个导出含媒体的备份。"
+        case .mergeCapacityExceeded:
+            return "合并后将超过 100 个帖子，未更改本地保存。请先备份并整理已有帖子。"
         case .invalidBackup:
             return "备份文件无效或已损坏。"
         }
@@ -157,9 +160,8 @@ enum SavedThreadPolicy {
     static let subpostPageSize = 10
     static let maximumStorageByteCount = 128 * 1_024 * 1_024
     static let maximumMediaBytesPerThread = 512 * 1_024 * 1_024
-    // FileDocument materializes package contents while handing them to the
-    // document picker. Keep a hard ceiling that remains safe on older devices.
-    static let maximumBackupBytes = 128 * 1_024 * 1_024
+    // Allow a full thread plus its manifest. Keep the aggregate bounded.
+    static let maximumBackupBytes = maximumMediaBytesPerThread + maximumStorageByteCount
     static let maximumBackupEntries = 5_000
 }
 
@@ -653,12 +655,13 @@ final class SavedThreadStore: ObservableObject {
             importedThreadIDs.insert(snapshot.id)
         }
 
-        let limited = Array(
-            try normalized(Array(valuesByID.values))
-                .prefix(SavedThreadPolicy.maximumSavedThreads)
+        guard valuesByID.count <= SavedThreadPolicy.maximumSavedThreads else {
+            throw SavedThreadError.mergeCapacityExceeded
+        }
+        return BackupImportPlan(
+            entries: try normalized(Array(valuesByID.values)),
+            importedThreadIDs: importedThreadIDs
         )
-        importedThreadIDs.formIntersection(limited.map(\.id))
-        return BackupImportPlan(entries: limited, importedThreadIDs: importedThreadIDs)
     }
 
     nonisolated private static func normalized(

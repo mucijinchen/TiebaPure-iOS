@@ -45,6 +45,7 @@ struct SearchResultsView: View {
     @FocusState private var isSearchFieldFocused: Bool
     @State private var searchText: String
     @State private var submittedKeyword: String
+    @State private var displayedQuery: SearchRequestKey?
     @State private var results: [SearchResult] = []
     @State private var page = 1
     @State private var hasMore = true
@@ -595,6 +596,12 @@ struct SearchResultsView: View {
     }
 
     private func reload() async {
+        let query = currentRequestKey(page: 1)
+        if displayedQuery != query {
+            results = []
+            didLoad = false
+            displayedQuery = query
+        }
         loadTask?.cancel()
         requestGeneration += 1
         isLoading = false
