@@ -1,0 +1,105 @@
+name: Package tested 1.4.17
+on:
+  push:
+    branches: [release/1.4.17-build]
+permissions:
+  contents: read
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  DERIVED_DATA: /tmp/TiebaPureDerivedData
+jobs:
+  ci-ok:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: d3a73692d93c84419ea9d8bda4437ca9b9393e23
+          persist-credentials: false
+      - name: Verify tested source
+        run: |
+          test "$(git rev-parse HEAD)" = "d3a73692d93c84419ea9d8bda4437ca9b9393e23"
+          test "$(git rev-parse HEAD^{tree})" = "c60f2a83ed76f63bb82a155e33e360cceef64546"
+      - name: Release build and bundled notices
+        run: |
+          xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED_DATA" \
+            build CODE_SIGNING_ALLOWED=NO
+          APP="$DERIVED_DATA/Build/Products/Release-iphoneos/TiebaPure.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist")" = 16.4
+          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/PlugIns/TiebaPureOpenIn.appex/Info.plist")" = 16.4
+          load_commands="$(otool -l "$APP/TiebaPure" | awk '/cmd LC_LOAD/{command=$2} /SwiftData.framework/{print command}' | sort -u)"
+          test "$load_commands" = LC_LOAD_WEAK_DYLIB
+          test -f "$APP/PrivacyInfo.xcprivacy"
+          plutil -lint "$APP/PrivacyInfo.xcprivacy"
+          test -f "$APP/LICENSE"
+          grep -Fq 'GNU GENERAL PUBLIC LICENSE' "$APP/LICENSE"
+          test -f "$APP/SwiftProtobuf-Apache-2.0.txt"
+          grep -Fq 'Apache License' "$APP/SwiftProtobuf-Apache-2.0.txt"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$APP/Info.plist")" = true
+
+      - name: Package tested device build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/1.4.17-build'
+        run: |
+          set -euo pipefail
+          APP="$DERIVED_DATA/Build/Products/Release-iphoneos/TiebaPure.app"
+          mkdir -p build/Payload
+          ditto "$APP" build/Payload/TiebaPure.app
+          cd build
+          test -x Payload/TiebaPure.app/TiebaPure
+          test -f Payload/TiebaPure.app/PlugIns/TiebaPureOpenIn.appex/Info.plist
+          zip -qry TiebaPure-unsigned.ipa Payload
+          unzip -tq TiebaPure-unsigned.ipa
+          shasum -a 256 TiebaPure-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/1.4.17-build'
+        with:
+          name: TiebaPure-unsigned-ipa
+          path: build/TiebaPure-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: ci-ok
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release/1.4.17-build' && github.repository == 'mucijinchen/TiebaPure-iOS'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: TiebaPure-unsigned-ipa
+      - name: Publish a new version without replacing existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ipa=TiebaPure-unsigned.ipa
+          unzip -tq "$ipa"
+          version="$(python3 - <<'PY'
+          import plistlib, re, zipfile
+          with zipfile.ZipFile('TiebaPure-unsigned.ipa') as z:
+              app = 'Payload/TiebaPure.app/'
+              info = plistlib.loads(z.read(app + 'Info.plist'))
+              ext = plistlib.loads(z.read(app + 'PlugIns/TiebaPureOpenIn.appex/Info.plist'))
+              for field in ['CFBundleShortVersionString', 'CFBundleVersion']:
+                  assert info[field] == ext[field]
+              version = info['CFBundleShortVersionString']
+              assert re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', version)
+              print(version)
+          PY
+          )"
+          tag="v$version"
+          test "$version" = "1.4.17"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists"
+            exit 0
+          fi
+          sha256sum "$ipa" > SHA256SUMS.txt
+          gh release create "$tag" "$ipa" SHA256SUMS.txt --target "d3a73692d93c84419ea9d8bda4437ca9b9393e23" \
+            --title "TiebaPure $version" \
+            --notes "未签名 IPA，安装前请使用自己的证书重新签名。SHA256SUMS.txt 提供文件校验值。构建提交 d3a73692d93c84419ea9d8bda4437ca9b9393e23。"
