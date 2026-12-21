@@ -137,37 +137,11 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
       - name: Release build and bundled notices
         run: |
-          xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
-            -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$DERIVED_DATA" \
-            build CODE_SIGNING_ALLOWED=NO
-          APP="$DERIVED_DATA/Build/Products/Release-iphoneos/TiebaPure.app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist")" = 16.4
-          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/PlugIns/TiebaPureOpenIn.appex/Info.plist")" = 16.4
-          load_commands="$(otool -l "$APP/TiebaPure" | awk '/cmd LC_LOAD/{command=$2} /SwiftData.framework/{print command}' | sort -u)"
-          test "$load_commands" = LC_LOAD_WEAK_DYLIB
-          test -f "$APP/PrivacyInfo.xcprivacy"
-          plutil -lint "$APP/PrivacyInfo.xcprivacy"
-          test -f "$APP/LICENSE"
-          grep -Fq 'GNU GENERAL PUBLIC LICENSE' "$APP/LICENSE"
-          test -f "$APP/SwiftProtobuf-Apache-2.0.txt"
-          grep -Fq 'Apache License' "$APP/SwiftProtobuf-Apache-2.0.txt"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$APP/Info.plist")" = true
-
-      - name: Package tested device build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          set -euo pipefail
-          APP="$DERIVED_DATA/Build/Products/Release-iphoneos/TiebaPure.app"
-          mkdir -p build/Payload
-          ditto "$APP" build/Payload/TiebaPure.app
-          cd build
-          test -x Payload/TiebaPure.app/TiebaPure
-          test -f Payload/TiebaPure.app/PlugIns/TiebaPureOpenIn.appex/Info.plist
-          zip -qry TiebaPure-unsigned.ipa Payload
-          unzip -tq TiebaPure-unsigned.ipa
-          shasum -a 256 TiebaPure-unsigned.ipa
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            bash scripts/ci-device-build.sh --package
+          else
+            bash scripts/ci-device-build.sh
+          fi
 
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -189,6 +163,9 @@ jobs:
 
   release:
     needs: ci-ok
+    concurrency:
+      group: tiebapure-publish
+      cancel-in-progress: false
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'mucijinchen/TiebaPure-iOS'
     runs-on: ubuntu-latest
     permissions:

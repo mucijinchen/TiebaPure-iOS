@@ -62,6 +62,22 @@ xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' build
 ```
 
+## 快速发布
+
+在 [Actions → 快速发布 IPA](https://github.com/mucijinchen/TiebaPure-iOS/actions/workflows/quick-release.yml) 选择 `main` 和运行模式。该工作流只接受手动触发，原有完整 CI 仍会在常规推送时运行。
+
+| 模式 | 行为 |
+| --- | --- |
+| `verify`（默认） | 只读核验当前版本的公开 Release 和两个下载附件，不申请 Mac 构建机 |
+| `dry-run` | 执行指定回归、打包并保留 7 天 Actions 产物，不创建标签或 Release |
+| `publish` | 已发布则核验后结束。新版本通过指定回归后自动打包、发布、回下载核验 |
+
+1. 发布新版本前，同步提高主程序与扩展的版本、构建号，更新 `project.yml` 和 Xcode 工程。若本次只走快速发布，在推送到 `main` 的提交消息中加入 `[skip ci]`，避免同时触发完整 CI。
+2. 在提交正文中为每条说明单独写一行 `更新：改进备份恢复提示`。工作流汇总上个版本以来的说明，缺少说明时采用中文提交标题，去重后附上变更链接和校验值。
+3. 构建时在 `tests` 填写本次相关组，可用逗号组合，如 `backup,typography`。可选组为 `safari`（分享扩展）、`backup`（备份）、`favorites`（收藏）、`composer`（表情编辑）、`typography`（动态字号）、`home`（首页刷新）。也可填写具体的离线 iPhone XCTest 方法，如 `TiebaPureTests/SavedThreadTests/testEmptyReplacementCannotEraseLocalThreads`。不接受整套测试目标。漏跑、跳过或失败均停止打包。
+
+正式发布前会再次检查主分支和标签。发现同版本应用改动、孤立标签或错误附件时停止，不覆盖已有文件。发布后会从公开下载地址重新获取 `TiebaPure-unsigned.ipa` 和 `SHA256SUMS.txt`，核对 GitHub 记录、原始 IPA 摘要、版本、可执行文件和 Safari 分享扩展。若回下载暂时失败，可用 `verify` 复核。
+
 ## 开源许可
 
 TiebaPure-iOS 以 [GPL-3.0-only](LICENSE) 发布，不提供任何担保。项目使用的 [SwiftProtobuf](https://github.com/apple/swift-protobuf) 采用 [Apache-2.0 许可证及 Runtime Library Exception](LICENSES/SwiftProtobuf-Apache-2.0.txt)。

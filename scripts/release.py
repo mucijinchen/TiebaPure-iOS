@@ -34,8 +34,8 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
-def project_version():
-    text = Path("project.yml").read_text(encoding="utf-8")
+def project_version(ref=None):
+    text = git("show", f"{ref}:project.yml") if ref else Path("project.yml").read_text(encoding="utf-8")
     def setting(key, pattern):
         values = re.findall(rf"^\s*{key}:\s*({pattern})\s*$", text, re.M)
         require(len(values) == 2 and values[0] == values[1], f"主程序和扩展的 {key} 不一致")
@@ -126,7 +126,7 @@ def download(tag, name):
     # Use only the public asset URL. Never send API credentials to the CDN.
     return subprocess.check_output([
         "curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
-        "--max-time", "120", "--retry", "3", f"{WEB}/releases/download/{tag}/{name}"
+        "--max-time", "120", "--retry", "3", "--retry-all-errors", f"{WEB}/releases/download/{tag}/{name}"
     ])
 
 

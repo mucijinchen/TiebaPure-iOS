@@ -1,0 +1,115 @@
+name: 快速发布 IPA
+run-name: 快速发布 · ${{ inputs.mode }} · ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "verify 只核验已有版本，dry-run 演练构建，publish 发布新版本"
+        type: choice
+        required: true
+        default: verify
+        options: [verify, dry-run, publish]
+      tests:
+        description: "构建时必填。逗号分隔 safari、backup、favorites、composer、typography、home 或 Target/Class/testMethod"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tiebapure-quick-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_MODE: ${{ inputs.mode }}
+  REGRESSION_TESTS: ${{ inputs.tests }}
+
+jobs:
+  preflight:
+    if: github.repository == 'mucijinchen/TiebaPure-iOS' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 回归测试发布脚本
+        run: python3 -B -m unittest discover -b -s scripts -p 'test_*release.py'
+      - name: 检查版本，回下载核验已有附件
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/quick_release.py preflight
+
+  build:
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
+    outputs:
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
+    runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-26' }}
+    timeout-minutes: 55
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DERIVED_DATA: /tmp/TiebaPureQuickRelease
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 仅执行指定回归并核对 XCTest 报告
+        run: |
+          set -eo pipefail
+          source scripts/ci-simulator.sh
+          SIMULATOR_UDID="$(ci_create_simulator "$(ci_iphone_device_type)" 'TiebaPure Quick')"
+          test -n "$SIMULATOR_UDID"
+          export SIMULATOR_UDID
+          python3 -B scripts/quick_tests.py
+      - name: 打包未签名 Release，验证 Safari 扩展，生成中文日志和校验文件
+        run: |
+          bash scripts/ci-device-build.sh --package
+          python3 -B scripts/release.py prepare
+          cd build
+          shasum -a 256 -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        id: bundle
+        with:
+          name: TiebaPure-quick-${{ github.run_attempt }}
+          path: |
+            build/TiebaPure-unsigned.ipa
+            build/SHA256SUMS.txt
+            build/release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: inputs.mode == 'publish' && needs.build.result == 'success' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: tiebapure-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: build
+      - name: 核对构建产物
+        working-directory: build
+        run: sha256sum -c SHA256SUMS.txt
+      - name: 再次查重，发布并从公开地址回下载核验
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/quick_release.py publish
