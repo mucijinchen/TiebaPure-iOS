@@ -122,6 +122,7 @@ enum SavedThreadError: LocalizedError, Equatable {
     case mediaDownloadFailed
     case mediaStorageLimitExceeded
     case backupStorageLimitExceeded
+    case saveCapacityExceeded
     case mergeCapacityExceeded
     case invalidBackup
 
@@ -145,6 +146,8 @@ enum SavedThreadError: LocalizedError, Equatable {
             return "这个帖子的离线媒体超过 512 MB 保存上限。"
         case .backupStorageLimitExceeded:
             return "备份超过容量上限。请长按帖子，逐个导出含媒体的备份。"
+        case .saveCapacityExceeded:
+            return "已保存 100 个帖子。请在设置中的“本地保存的帖子”里手动腾出空间，已有内容将保留。"
         case .mergeCapacityExceeded:
             return "合并后将超过 100 个帖子，未更改本地保存。请先备份并整理已有帖子。"
         case .invalidBackup:
@@ -216,10 +219,7 @@ final class SavedThreadStore: ObservableObject {
                     let updated = try file.update(default: []) { values in
                         values.removeAll { $0.id == validated.id }
                         values.insert(validated, at: 0)
-                        values = Array(
-                            try SavedThreadStore.normalized(values)
-                                .prefix(SavedThreadPolicy.maximumSavedThreads)
-                        )
+                        values = try SavedThreadStore.checkedSave(values)
                     }
                     preparedMedia?.finish()
                     if validated.effectiveMediaMode == .textOnly {
@@ -394,10 +394,7 @@ final class SavedThreadStore: ObservableObject {
                 let updated = try file.update(default: []) { values in
                     values.removeAll { $0.id == validated.id }
                     values.insert(validated, at: 0)
-                    values = Array(
-                        try Self.normalized(values)
-                            .prefix(SavedThreadPolicy.maximumSavedThreads)
-                    )
+                    values = try Self.checkedSave(values)
                 }
                 preparedMedia?.finish()
                 if validated.effectiveMediaMode == .textOnly {
@@ -662,6 +659,14 @@ final class SavedThreadStore: ObservableObject {
             entries: try normalized(Array(valuesByID.values)),
             importedThreadIDs: importedThreadIDs
         )
+    }
+
+    nonisolated private static func checkedSave(_ values: [SavedThreadSnapshot]) throws -> [SavedThreadSnapshot] {
+        let result = try normalized(values)
+        guard result.count <= SavedThreadPolicy.maximumSavedThreads else {
+            throw SavedThreadError.saveCapacityExceeded
+        }
+        return result
     }
 
     nonisolated private static func normalized(

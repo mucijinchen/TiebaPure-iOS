@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 enum ContentSubmissionCoordinatorError: Error, Equatable, LocalizedError {
     case operationInProgress
@@ -22,6 +23,13 @@ enum ContentSubmissionCoordinatorError: Error, Equatable, LocalizedError {
 
 @MainActor
 final class ContentSubmissionCoordinator {
+    struct FavoriteFailure: Error {
+        let session: AccountSessionIdentity
+        let failedIDs: [Int64]
+    }
+
+    let favoriteFailures = PassthroughSubject<FavoriteFailure, Never>()
+
     struct OperationKey: Hashable, Sendable {
         let accountID: String
         let targetKey: String
@@ -179,9 +187,22 @@ final class ContentSubmissionCoordinator {
             defer {
                 for key in keys { self.finishAccountWrite(id: id, for: key) }
             }
+            var failed: [Int64] = []
             for threadID in threadIDs {
                 try Task.checkCancellation()
-                try await remove(threadID)
+                guard self.canSubmit(accountID: account.id) else { throw CancellationError() }
+                do {
+                    try await remove(threadID)
+                } catch {
+                    try Task.checkCancellation()
+                    failed.append(threadID)
+                }
+            }
+            try Task.checkCancellation()
+            if !failed.isEmpty {
+                let failure = FavoriteFailure(session: account.sessionIdentity, failedIDs: failed)
+                self.favoriteFailures.send(failure)
+                throw failure
             }
         }
         for key in keys { accountWrites[key] = AccountWrite(id: id, task: task) }

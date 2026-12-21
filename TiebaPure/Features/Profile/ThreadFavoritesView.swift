@@ -497,12 +497,9 @@ struct ThreadFavoritesView: View {
         let operation = removalOperations.begin()
         pendingRemoteRemovalThreadIDs.formUnion(threadIDs)
         let task = Task {
-            let result = await writer.result
+            _ = await writer.result
             guard removalIsCurrent(operation: operation, session: submittedSession) else { return }
             pendingRemoteRemovalThreadIDs.subtract(threadIDs)
-            if case .failure(let error) = result {
-                removalError = ReaderErrorMessage.message(for: error)
-            }
             removalOperations.finish(operation)
             removalTasks[operation.id] = nil
             // Deletions shift Baidu's numbered pages, even after partial success.

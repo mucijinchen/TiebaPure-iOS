@@ -47,7 +47,7 @@
 
 ## 下载
 
-登录 GitHub，在 [本仓库的构建记录](https://github.com/mucijinchen/TiebaPure-iOS/actions) 中打开成功打包的 main 构建，从 Artifacts 下载并解压 **未签名** IPA，安装前需要使用自己的证书重新签名。
+从 [GitHub Releases](https://github.com/mucijinchen/TiebaPure-iOS/releases/latest/download/TiebaPure-unsigned.ipa) 下载 **未签名** IPA，安装前需要使用自己的证书重新签名。
 
 ## 构建
 

@@ -292,6 +292,8 @@ struct SavedThreadsView: View {
 
     private func applyPendingImport(replacingExisting: Bool) {
         guard let pendingImport, isManagingBackup == false else { return }
+        // Only the running import should retain the mapped media.
+        self.pendingImport = nil
         isManagingBackup = true
         Task {
             do {
@@ -300,7 +302,6 @@ struct SavedThreadsView: View {
                     mediaFiles: pendingImport.mediaFiles,
                     replacingExisting: replacingExisting
                 )
-                self.pendingImport = nil
                 refreshStorageUsage()
                 resultMessage = "备份处理完成，共读取\(pendingImport.snapshots.count)个帖子。"
             } catch {
