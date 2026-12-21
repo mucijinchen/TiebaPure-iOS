@@ -174,7 +174,7 @@ final class TiebaURLTests: XCTestCase {
         )
         XCTAssertEqual(
             ExternalRoute.parse(try XCTUnwrap(URL(string: "https://tieba.baidu.com/f?kw=%E6%B5%8B%E8%AF%95%E5%90%A7"))),
-            .forum(name: "测试")
+            .forum(name: "测试吧")
         )
         XCTAssertEqual(
             ExternalRoute.parse(try XCTUnwrap(URL(string: "https://c.tieba.baidu.com/p/31337"))),
@@ -219,6 +219,15 @@ final class TiebaURLTests: XCTestCase {
             string: "tiebapure://open?url=https%3A%2F%2Fuser%3Apass%40tieba.baidu.com%2Fp%2F1"
         ))))
         XCTAssertNil(ExternalRoute.parse(try XCTUnwrap(URL(string: "https://faketieba.baidu.com.evil.example/p/1"))))
+    }
+
+    func testSafariPreservesLiteralForumNameEndingInBa() throws {
+        for name in ["网", "网吧", "百度贴吧", "吧", "显卡"] {
+            var url = try XCTUnwrap(URLComponents(string: "https://tieba.baidu.com/f"))
+            url.queryItems = [URLQueryItem(name: "kw", value: name)]
+            let link = try XCTUnwrap(ExternalRoute.importURL(forWebURL: try XCTUnwrap(url.url)))
+            XCTAssertEqual(ExternalRoute.parse(link), .forum(name: name))
+        }
     }
 
     func testExternalRouteBuildsImportURLOnlyForSupportedTiebaPages() throws {

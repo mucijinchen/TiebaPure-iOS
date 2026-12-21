@@ -30,6 +30,7 @@ enum FixtureScenario: String {
     case layoutPreview
     case missingMainThenRecovery
     case missingMain
+    case slowSubmission
     case submissionFailure
     case submissionVerification
     case submissionUnknown
@@ -164,6 +165,9 @@ struct FixtureTiebaAPI: TiebaAPIService {
         }
 
         let submittedThreads = await state.submittedThreads(forumName: forumName)
+        if scenario == .slowSubmission, !submittedThreads.isEmpty {
+            try await Task.sleep(nanoseconds: 30_000_000_000)
+        }
         return submittedThreads + fixtureThreads
     }
 
@@ -682,6 +686,9 @@ struct FixtureTiebaAPI: TiebaAPIService {
         try ContentSubmissionPolicy.validateForNetwork(request)
         try await prepare()
         switch scenario {
+        case .slowSubmission:
+            try await Task.sleep(nanoseconds: 10_000_000_000)
+            return await state.submit(account: account, request: request)
         case .submissionFailure:
             throw ContentSubmissionError.business(code: 7, message: "操作频繁，请稍后再试。")
         case .submissionVerification:

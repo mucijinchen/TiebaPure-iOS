@@ -260,13 +260,15 @@ final class SavedThreadStore: ObservableObject {
 
         func recordUpdateChecks(
             _ latestReplyCounts: [Int64: Int],
+            savedVersions: [Int64: Date],
             checkedAt: Date
         ) throws -> MutationResult {
             try coordinator.perform {
                 try Task.checkCancellation()
                 return try file.update(default: []) { values in
                     for index in values.indices {
-                        guard let latest = latestReplyCounts[values[index].id] else { continue }
+                        guard let latest = latestReplyCounts[values[index].id],
+                              savedVersions[values[index].id] == values[index].savedAt else { continue }
                         values[index].latestCheckedAt = checkedAt
                         values[index].latestReplyCount = max(latest, values[index].thread.replyCount)
                     }
@@ -351,7 +353,26 @@ final class SavedThreadStore: ObservableObject {
     private var mutationCoordinator: MutationCoordinator?
     private var mutationActor: MutationActor?
     private var appliedMutationRevision = 0
-    let mediaStore: SavedThreadMediaStore
+    private(set) var mediaStore: SavedThreadMediaStore = .unavailable
+    private let baseDirectoryURL: URL?
+    private let fileManager: FileManager
+    private var checkFailures: [Int64: (version: Date, retryAfter: Date)] = [:]
+
+    var isReadUnavailable: Bool { file == nil }
+
+    func updateCandidates(automatic: Bool, now: Date = Date()) -> [SavedThreadSnapshot] {
+        guard automatic else { return entries }
+        let cutoff = now.addingTimeInterval(-6 * 60 * 60)
+        return entries.filter { snapshot in
+            guard (snapshot.latestCheckedAt ?? .distantPast) <= cutoff else { return false }
+            guard let failed = checkFailures[snapshot.id], failed.version == snapshot.savedAt else { return true }
+            return now >= failed.retryAfter
+        }
+    }
+
+    func deferAutomaticCheck(for snapshot: SavedThreadSnapshot, now: Date = Date()) {
+        checkFailures[snapshot.id] = (snapshot.savedAt, now.addingTimeInterval(15 * 60))
+    }
 
     private struct BackupImportPlan {
         var entries: [SavedThreadSnapshot]
@@ -362,6 +383,14 @@ final class SavedThreadStore: ObservableObject {
         baseDirectoryURL: URL? = nil,
         fileManager: FileManager = .default
     ) {
+        self.baseDirectoryURL = baseDirectoryURL
+        self.fileManager = fileManager
+        retryInitialRead()
+    }
+
+    func retryInitialRead() {
+        // Never reopen a live writer or clear an unreadable generation.
+        guard isReadUnavailable else { return }
         mediaStore = (try? SavedThreadMediaStore(
             baseDirectoryURL: baseDirectoryURL,
             fileManager: fileManager
@@ -386,6 +415,7 @@ final class SavedThreadStore: ObservableObject {
                 coordinator: coordinator
             )
             entries = try Self.normalized(file.load() ?? [])
+            persistenceError = nil
             do {
                 try mediaStore.repairStorage(snapshots: entries)
             } catch {
@@ -479,6 +509,7 @@ final class SavedThreadStore: ObservableObject {
 
     func recordUpdateChecksWithoutBlocking(
         _ latestReplyCounts: [Int64: Int],
+        savedVersions: [Int64: Date]? = nil,
         checkedAt: Date = Date()
     ) async throws {
         guard latestReplyCounts.isEmpty == false else { return }
@@ -486,8 +517,10 @@ final class SavedThreadStore: ObservableObject {
         do {
             apply(try await mutationActor.recordUpdateChecks(
                 latestReplyCounts,
+                savedVersions: savedVersions ?? Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.savedAt) }),
                 checkedAt: checkedAt
             ))
+            for id in latestReplyCounts.keys { checkFailures[id] = nil }
         } catch {
             persistenceError = error.localizedDescription
             throw error
@@ -621,6 +654,10 @@ final class SavedThreadStore: ObservableObject {
         guard result.revision >= appliedMutationRevision else { return }
         appliedMutationRevision = result.revision
         entries = result.entries
+        if !checkFailures.isEmpty {
+            let ids = Set(entries.map(\.id))
+            checkFailures = checkFailures.filter { ids.contains($0.key) }
+        }
         persistenceError = nil
     }
 

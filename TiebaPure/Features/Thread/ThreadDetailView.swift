@@ -1984,12 +1984,15 @@ struct ThreadDetailView: View {
                 TiebaContentFilter.shouldKeep(post: $0) == false
             } ?? false
             var visiblePage = mergedPage
-            visiblePage.posts = mergedPage.posts.compactMap { post in
+            let filteredPosts = mergedPage.posts.compactMap { post in
                 postApplyingCurrentBlocklist(
                     post,
                     isMainPost: post.id == mergedMainPost?.id || post.floor == 1
                 )
             }
+            visiblePage.posts = PageItems.unseen(
+                filteredPosts, excluding: requestedPage == 1 ? [] : posts
+            )
             visiblePage.mainPost = mergedMainPost.flatMap {
                 postApplyingCurrentBlocklist($0, isMainPost: true)
             }
@@ -2045,8 +2048,7 @@ struct ThreadDetailView: View {
                     }
                 }
             } else {
-                let knownIDs = Set(posts.map(\.id))
-                posts.append(contentsOf: visiblePage.posts.filter { knownIDs.contains($0.id) == false })
+                posts.append(contentsOf: visiblePage.posts)
             }
             hasMore = loaded.hasMore
             if let followingPage = TiebaPaginationPolicy.nextPage(
@@ -2190,9 +2192,9 @@ struct ThreadDetailView: View {
             asOpenedThreadMainPost: isMainPost
         ) else { return nil }
         var filtered = candidate
-        filtered.previewSubposts.removeAll {
-            TiebaContentFilter.shouldKeep(subpost: $0) == false
-        }
+        filtered.previewSubposts = PageItems.unseen(
+            candidate.previewSubposts.filter(TiebaContentFilter.shouldKeep(subpost:))
+        )
         return filtered
     }
 
@@ -3240,13 +3242,15 @@ private struct SubpostListSheet: View {
             loadTask = task
             let loaded = try await task.value
             guard generation == requestGeneration else { return }
-            let visibleSubposts = loaded.filter(TiebaContentFilter.shouldKeep(subpost:))
+            let visibleSubposts = PageItems.unseen(
+                loaded.filter(TiebaContentFilter.shouldKeep(subpost:)),
+                excluding: requestedPage == 1 ? [] : subposts
+            )
             if requestedPage == 1 {
                 subposts = visibleSubposts
                 pendingSubmittedSubpostID = nil
             } else {
-                let knownIDs = Set(subposts.map(\.id))
-                subposts.append(contentsOf: visibleSubposts.filter { knownIDs.contains($0.id) == false })
+                subposts.append(contentsOf: visibleSubposts)
             }
             // The API deliberately returns an unfiltered page so local
             // blocking cannot shorten the apparent server page.

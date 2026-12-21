@@ -705,7 +705,10 @@ struct UserProfileView: View {
             guard generation == requestGeneration,
                   requestedSession == account?.sessionIdentity else { return }
             threadsVisibility = page.visibility
-            let visibleThreads = page.threads.filter(TiebaContentFilter.shouldKeep(thread:))
+            let visibleThreads = PageItems.unseen(
+                page.threads.filter(TiebaContentFilter.shouldKeep(thread:)),
+                excluding: replacing ? [] : threads
+            )
             let visibleThreadIDs = Set(visibleThreads.map(\.id))
             let visibleDeletionTargets = page.deletionTargetsByThreadID.filter {
                 visibleThreadIDs.contains($0.key)
@@ -714,7 +717,7 @@ struct UserProfileView: View {
                 threads = visibleThreads
                 deletionTargetsByThreadID = visibleDeletionTargets
             } else {
-                threads = HomeFeedMerge.append(existing: threads, incoming: visibleThreads)
+                threads.append(contentsOf: visibleThreads)
                 deletionTargetsByThreadID.merge(visibleDeletionTargets) { _, incoming in incoming }
             }
             hasMoreThreads = page.visibility == .visible && page.hasMore

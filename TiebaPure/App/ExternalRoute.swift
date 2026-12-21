@@ -98,11 +98,8 @@ enum ExternalRoute: Equatable, Identifiable {
     }
 
     private static func forumRoute(name: String) -> ExternalRoute? {
-        var normalized = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if normalized.hasSuffix("吧") {
-            normalized.removeLast()
-            normalized = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        // Both kw and the custom route carry the forum key, not a display label.
+        let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard normalized.isEmpty == false,
               normalized.count <= maximumForumNameCharacters else { return nil }
         return .forum(name: normalized)

@@ -39,7 +39,16 @@ struct SavedThreadsView: View {
 
     var body: some View {
         Group {
-            if store.entries.isEmpty {
+            if store.isReadUnavailable {
+                ReaderStateView.error(
+                    title: "无法读取本地保存",
+                    message: "本地文件暂时不可用或已损坏。已暂停写入，原文件将保留。",
+                    actionTitle: "重试"
+                ) {
+                    store.retryInitialRead()
+                    if !store.isReadUnavailable { refreshStorageUsage() }
+                }
+            } else if store.entries.isEmpty {
                 ReaderStateView.empty(
                     title: "还没有本地保存",
                     message: "在帖子页右上角的更多菜单中选择“保存到本地”。"
@@ -105,7 +114,7 @@ struct SavedThreadsView: View {
                     } label: {
                         Label("恢复备份", systemImage: "square.and.arrow.down")
                     }
-                    .disabled(isManagingBackup)
+                    .disabled(isManagingBackup || store.isReadUnavailable)
 
                     Divider()
 
@@ -190,9 +199,7 @@ struct SavedThreadsView: View {
         )
         .task {
             refreshStorageUsage()
-            if shouldAutomaticallyCheckUpdates {
-                await checkAllUpdates(showsResult: false)
-            }
+            await checkAllUpdates(showsResult: false, automatic: true)
         }
         .fullScreenInteractiveNavigationPop()
     }
@@ -212,22 +219,20 @@ struct SavedThreadsView: View {
         ByteCountFormatter.string(fromByteCount: storageByteCount, countStyle: .file)
     }
 
-    private var shouldAutomaticallyCheckUpdates: Bool {
-        let cutoff = Date().addingTimeInterval(-6 * 60 * 60)
-        return store.entries.contains { ($0.latestCheckedAt ?? .distantPast) < cutoff }
-    }
-
     @MainActor
-    private func checkAllUpdates(showsResult: Bool) async {
-        guard isCheckingUpdates == false, store.entries.isEmpty == false else { return }
+    private func checkAllUpdates(showsResult: Bool, automatic: Bool = false) async {
+        guard !isCheckingUpdates else { return }
+        let snapshots = store.updateCandidates(automatic: automatic)
+        guard !snapshots.isEmpty else { return }
         isCheckingUpdates = true
         defer { isCheckingUpdates = false }
         let service = SavedThreadUpdateService(api: environment.api)
         var updatedCount = 0
         var failedCount = 0
         var latestReplyCounts: [Int64: Int] = [:]
-        let snapshots = store.entries
+        let versions = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.id, $0.savedAt) })
         for snapshot in snapshots {
+            guard !Task.isCancelled else { return }
             do {
                 let latest = try await service.latestReplyCount(snapshot: snapshot, account: account)
                 latestReplyCounts[snapshot.id] = latest
@@ -235,11 +240,13 @@ struct SavedThreadsView: View {
             } catch is CancellationError {
                 return
             } catch {
+                guard !Task.isCancelled else { return }
+                store.deferAutomaticCheck(for: snapshot)
                 failedCount += 1
             }
         }
         do {
-            try await store.recordUpdateChecksWithoutBlocking(latestReplyCounts)
+            try await store.recordUpdateChecksWithoutBlocking(latestReplyCounts, savedVersions: versions)
         } catch is CancellationError {
             return
         } catch {

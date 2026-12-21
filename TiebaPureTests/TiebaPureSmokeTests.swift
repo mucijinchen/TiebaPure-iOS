@@ -240,13 +240,13 @@ final class TiebaPureSmokeTests: XCTestCase {
             thread(id: 3, title: "three")
         ]
 
-        let merged = HomeFeedMerge.append(existing: existing, incoming: incoming)
+        let merged = existing + PageItems.unseen(incoming, excluding: existing)
 
         XCTAssertEqual(merged.map(\.id), [1, 2, 3])
         XCTAssertEqual(merged[1].title, "two")
     }
 
-    func testHomeFeedMergeBoundsRefreshAndPaginationWithoutChangingPrecedence() {
+    func testHomeFeedRefreshBoundsRetainedHistoryWithoutChangingPrecedence() {
         let existing = (1...5).map { thread(id: Int64($0), title: "old \($0)") }
         let incoming = [
             thread(id: 6, title: "new six"),
@@ -262,25 +262,25 @@ final class TiebaPureSmokeTests: XCTestCase {
         XCTAssertEqual(refreshed.map(\.id), [6, 2, 7, 1, 3])
         XCTAssertEqual(refreshed[1].title, "updated two")
 
-        let appended = HomeFeedMerge.append(
-            existing: existing,
-            incoming: incoming,
-            maximumItemCount: 6
-        )
-        XCTAssertEqual(appended.map(\.id), [1, 2, 3, 4, 5, 6])
-        XCTAssertEqual(appended[1].title, "old 2")
-        XCTAssertTrue(HomeFeedMerge.append(
-            existing: existing,
-            incoming: incoming,
-            maximumItemCount: 0
-        ).isEmpty)
+        XCTAssertTrue(HomeFeedMerge.refresh(existing: existing, incoming: incoming, maximumItemCount: 0).isEmpty)
+        let oversized = (1...301).map { thread(id: Int64($0), title: "thread \($0)") }
+        let retained = HomeFeedMerge.refresh(existing: oversized, incoming: [])
+        XCTAssertEqual(retained.count, HomeFeedMerge.maximumItemCount)
+        XCTAssertEqual(retained.last?.id, Int64(HomeFeedMerge.maximumItemCount))
+    }
 
-        let oversized = (1...(HomeFeedMerge.maximumItemCount + 1)).map {
-            thread(id: Int64($0), title: "thread \($0)")
+    func testPaginationKeepsPostsBeyondRefreshLimitAndSkipsRepeatsInPageOrder() {
+        let all = (1...335).map { thread(id: Int64($0), title: "thread \($0)") }
+        var loaded = PageItems.unseen([all[0]] + Array(all.prefix(295)))
+        XCTAssertEqual(loaded.count, 295)
+        for start in [295, 315] {
+            let page = [all[start - 1], all[start]] + Array(all[start..<(start + 20)])
+            let additions = PageItems.unseen(page, excluding: loaded)
+            XCTAssertEqual(additions.count, 20)
+            loaded.append(contentsOf: additions)
         }
-        let defaultBounded = HomeFeedMerge.append(existing: oversized, incoming: [])
-        XCTAssertEqual(defaultBounded.count, HomeFeedMerge.maximumItemCount)
-        XCTAssertEqual(defaultBounded.last?.id, Int64(HomeFeedMerge.maximumItemCount))
+        XCTAssertEqual(loaded.map(\.id), all.map(\.id))
+        XCTAssertTrue(PageItems.unseen(all, excluding: loaded).isEmpty)
     }
 
     func testKeywordHighlighterFindsCaseInsensitiveMatches() {
@@ -3109,32 +3109,17 @@ final class TiebaPureSmokeTests: XCTestCase {
         )
     }
 
-    func testHomeOpenRefreshPolicyRefreshesWhenLoadedAppBecomesActive() {
-        XCTAssertTrue(HomeOpenRefreshPolicy.shouldRefreshOnScenePhaseChange(
-            from: .background,
-            to: .active,
-            didLoad: true
-        ))
-        XCTAssertFalse(HomeOpenRefreshPolicy.shouldRefreshOnScenePhaseChange(
-            from: .inactive,
-            to: .active,
-            didLoad: true
-        ))
-        XCTAssertFalse(HomeOpenRefreshPolicy.shouldRefreshOnScenePhaseChange(
-            from: .active,
-            to: .active,
-            didLoad: true
-        ))
-        XCTAssertFalse(HomeOpenRefreshPolicy.shouldRefreshOnScenePhaseChange(
-            from: .background,
-            to: .inactive,
-            didLoad: true
-        ))
-        XCTAssertFalse(HomeOpenRefreshPolicy.shouldRefreshOnScenePhaseChange(
-            from: .background,
-            to: .active,
-            didLoad: false
-        ))
+    func testBackgroundReturnHandlesIntermediateInactiveOnceAndIgnoresShortInterruptions() {
+        var foreground = BackgroundReturn()
+        XCTAssertFalse(foreground.consume(.active))
+        XCTAssertFalse(foreground.consume(.inactive))
+        XCTAssertFalse(foreground.consume(.active))
+        XCTAssertFalse(foreground.consume(.background))
+        XCTAssertFalse(foreground.consume(.inactive))
+        XCTAssertTrue(foreground.consume(.active))
+        XCTAssertFalse(foreground.consume(.active))
+        XCTAssertFalse(foreground.consume(.background))
+        XCTAssertTrue(foreground.consume(.active))
     }
 
     func testRootTabHitTesterMapsBottomTabRegions() {

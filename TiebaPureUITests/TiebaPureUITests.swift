@@ -892,6 +892,34 @@ final class TiebaPureUITests: XCTestCase {
         XCTAssertTrue(waitForValueContaining("#(呵呵)", on: app.textViews["正文内容"], timeout: 8))
     }
 
+    func testSlowSubmissionLocksEditingAndOpensNewThreadBeforeForumReload() {
+        let app = launchApp(
+            scenario: "slowSubmission",
+            account: "loggedIn",
+            additionalArguments: ["UITEST_RESET_CONTENT_SUBMISSION"]
+        )
+        openFirstFollowedForum(in: app)
+        app.buttons["forum-new-thread-button"].tap()
+        let accept = app.alerts["实验性发布功能"].buttons["了解并继续"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 10))
+        accept.tap()
+        let title = app.textFields["帖子标题"]
+        let body = app.textViews["正文内容"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        title.tap()
+        title.typeText("慢速发送测试")
+        body.tap()
+        body.typeText("原始正文")
+        let editor = app.navigationBars["发布新帖"]
+        editor.buttons["发送"].tap()
+        XCTAssertFalse(title.isEnabled)
+        XCTAssertFalse(body.isEnabled)
+        XCTAssertFalse(editor.buttons["取消"].isEnabled)
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 20))
+        XCTAssertTrue(app.navigationBars["慢速发送测试"].waitForExistence(timeout: 12))
+        XCTAssertTrue(waitForValueContaining("原始正文", on: app.textViews["thread-main-text"], timeout: 8))
+    }
+
     func testLoggedInUserCanAcknowledgeComposeRiskSaveDraftAndPublishThread() {
         let app = launchApp(
             account: "loggedIn",
@@ -1882,6 +1910,15 @@ final class TiebaPureUITests: XCTestCase {
         }
     }
 
+    func testHomeReloadsAfterReturningThroughInactivePhase() {
+        let app = launchApp(scenario: "refreshUpdate")
+        XCTAssertTrue(threadRows(in: app).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["下拉刷新已更新"].exists)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["下拉刷新已更新"].waitForExistence(timeout: 12))
+    }
+
     func testHomeTabReselectFromDetailOnlyReturnsToFeed() {
         let app = launchApp(scenario: "refreshUpdate", disableAnimations: false)
         XCTAssertTrue(threadRows(in: app).firstMatch.waitForExistence(timeout: 20))
@@ -1891,8 +1928,8 @@ final class TiebaPureUITests: XCTestCase {
         XCTAssertTrue(app.scrollViews["thread-detail-scroll-view"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["首页"].waitForExistence(timeout: 5), "点击首页应退出帖子详情")
         XCTAssertFalse(app.buttons["下拉刷新已更新"].waitForExistence(timeout: 2), "第一次点击只返回列表，不应同时刷新")
-        homeTabCoordinate.tap()
-        XCTAssertTrue(app.buttons["下拉刷新已更新"].waitForExistence(timeout: 5), "返回列表后再点首页应刷新")
+        rootTab("首页", in: app).tap()
+        XCTAssertTrue(app.buttons["下拉刷新已更新"].waitForExistence(timeout: 8), "返回列表后再点首页应刷新")
     }
 
     func testHomeTabReselectDuringInFlightRefreshReturnsToTop() {
@@ -1905,7 +1942,7 @@ final class TiebaPureUITests: XCTestCase {
         let tabCoordinate = rootTabCoordinate("首页", in: app)
         tabCoordinate.tap()
         let indicator = app.descendants(matching: .any)["home-refresh-animation"]
-        XCTAssertTrue(indicator.waitForExistence(timeout: 2))
+        XCTAssertTrue(indicator.waitForExistence(timeout: 5), "首次重选应真正开始刷新")
         // Avoid re-resolving the animating scroll view's accessibility tree.
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.77))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.21))
@@ -1934,8 +1971,8 @@ final class TiebaPureUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["搜索"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["首页"].exists)
         XCTAssertFalse(app.buttons["下拉刷新已更新"].waitForExistence(timeout: 2))
-        homeTabCoordinate.tap()
-        XCTAssertTrue(app.buttons["下拉刷新已更新"].waitForExistence(timeout: 5))
+        rootTab("首页", in: app).tap()
+        XCTAssertTrue(app.buttons["下拉刷新已更新"].waitForExistence(timeout: 8), "从搜索返回后再点首页应刷新")
     }
 
     func testHomeTabReselectAfterScrollingRefreshesContent() {

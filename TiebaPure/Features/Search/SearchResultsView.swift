@@ -651,14 +651,12 @@ struct SearchResultsView: View {
             guard generation == requestGeneration,
                   requestedSession == account?.sessionIdentity,
                   key == currentRequestKey(page: requestedPage) else { return }
-            let visibleResults = pageResult.results
-                .filter(TiebaContentFilter.shouldKeep(searchResult:))
-            if requestedPage == 1 {
-                results = visibleResults
-            } else {
-                let known = Set(results.map(\.id))
-                results.append(contentsOf: visibleResults.filter { known.contains($0.id) == false })
-            }
+            let visibleResults = PageItems.unseen(
+                pageResult.results.filter(TiebaContentFilter.shouldKeep(searchResult:)),
+                excluding: requestedPage == 1 ? [] : results
+            )
+            if requestedPage == 1 { results = visibleResults }
+            else { results.append(contentsOf: visibleResults) }
             // Search responses carry an explicit service-side continuation
             // bit. A locally hidden page must not override it.
             hasMore = pageResult.hasMore

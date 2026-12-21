@@ -39,12 +39,13 @@ struct ForumThreadsView: View {
     @State private var membershipTask: Task<ForumMembership, Error>?
     @State private var forumFollowTask: Task<Void, Never>?
     @State private var composerRoute: ContentComposerRoute?
-    @State private var pendingSubmissionReceipt: ContentSubmissionReceipt?
-    @State private var pendingSubmissionForumID: Int64?
-    @State private var pendingSubmissionAccount: Account?
-    @State private var pendingSubmissionRouteID: UUID?
-    @State private var submissionNavigationGeneration = 0
-    @State private var submissionNavigationTask: Task<Void, Never>?
+    private struct SubmittedThread {
+        let threadID: Int64
+        let forumID: Int64
+        let session: AccountSessionIdentity
+    }
+
+    @State private var submittedThread: SubmittedThread?
 
     init(
         account: Account?,
@@ -122,7 +123,7 @@ struct ForumThreadsView: View {
             await loadForumMembership()
         }
         .onChange(of: account?.sessionIdentity) { _ in
-            cancelSubmissionNavigation()
+            submittedThread = nil
             requestGeneration += 1
             loadTask?.cancel()
             activeRequestKey = nil
@@ -138,10 +139,6 @@ struct ForumThreadsView: View {
             activeThread = nil
             selectedUser = nil
             composerRoute = nil
-            pendingSubmissionReceipt = nil
-            pendingSubmissionForumID = nil
-            pendingSubmissionAccount = nil
-            pendingSubmissionRouteID = nil
             cancelSocialRequests()
             forumMembership = nil
             forumActionError = nil
@@ -236,19 +233,18 @@ struct ForumThreadsView: View {
         }
         .sheet(item: $composerRoute, onDismiss: handleComposerDismissed) { route in
             if let account {
-                let presentationGeneration = submissionNavigationGeneration
                 ContentComposerPresentation(
                     account: account,
                     target: route.target,
                     onDismiss: { composerRoute = nil },
                     onSent: { receipt in
                         guard self.account?.sessionIdentity == account.sessionIdentity,
-                              composerRoute?.id == route.id,
-                              presentationGeneration == submissionNavigationGeneration else { return }
-                        pendingSubmissionReceipt = receipt
-                        pendingSubmissionForumID = route.target.forumID
-                        pendingSubmissionAccount = account
-                        pendingSubmissionRouteID = route.id
+                              composerRoute?.id == route.id else { return }
+                        submittedThread = SubmittedThread(
+                            threadID: receipt.threadID,
+                            forumID: route.target.forumID,
+                            session: account.sessionIdentity
+                        )
                     },
                     onDraftCleanupFailure: {
                         forumActionError = "内容已发送，但本机草稿未能清除。重新打开编辑器前请先重试草稿读取。"
@@ -277,7 +273,7 @@ struct ForumThreadsView: View {
                     || activeThread != nil
                     || selectedUser != nil
             ) else { return }
-            cancelSubmissionNavigation()
+            guard composerRoute == nil, submittedThread == nil else { return }
             loadTask?.cancel()
             requestGeneration += 1
             isLoading = false
@@ -641,12 +637,12 @@ struct ForumThreadsView: View {
                   requestKey == activeRequestKey,
                   requestedSession == account?.sessionIdentity,
                   requestKey.category == selectedCategory else { return }
-            let visibleNext = next.filter(TiebaContentFilter.shouldKeep(thread:))
-            if requestedPage == 1 {
-                threads = visibleNext
-            } else {
-                threads = HomeFeedMerge.append(existing: threads, incoming: visibleNext)
-            }
+            let visibleNext = PageItems.unseen(
+                next.filter(TiebaContentFilter.shouldKeep(thread:)),
+                excluding: requestedPage == 1 ? [] : threads
+            )
+            if requestedPage == 1 { threads = visibleNext }
+            else { threads.append(contentsOf: visibleNext) }
             // Local block rules must not make a non-empty service page look
             // like the end of the forum.
             hasMore = next.isEmpty == false
@@ -729,40 +725,22 @@ struct ForumThreadsView: View {
             forumActionError = "正在获取贴吧信息，请稍后重试。"
             return
         }
-        cancelSubmissionNavigation()
+        guard submittedThread == nil else { return }
         composerRoute = ContentComposerRoute(target: .newThread(in: resolvedPostingForum))
     }
 
     private func handleComposerDismissed() {
-        guard let receipt = pendingSubmissionReceipt,
-              let submittedAccount = pendingSubmissionAccount,
-              pendingSubmissionRouteID != nil else { return }
-        let submittedForumID = pendingSubmissionForumID
-        pendingSubmissionReceipt = nil
-        pendingSubmissionForumID = nil
-        pendingSubmissionAccount = nil
-        pendingSubmissionRouteID = nil
-        guard account?.sessionIdentity == submittedAccount.sessionIdentity else { return }
-
-        submissionNavigationTask?.cancel()
-        submissionNavigationGeneration += 1
-        let generation = submissionNavigationGeneration
-        submissionNavigationTask = Task { @MainActor in
-            guard composerRoute == nil else { return }
+        // Consume the receipt once, after the sheet transition. A slow list
+        // request must not delay or invalidate the successful submission.
+        guard let published = submittedThread else { return }
+        submittedThread = nil
+        guard account?.sessionIdentity == published.session, composerRoute == nil else { return }
+        openThread(threadID: published.threadID, forumID: published.forumID)
+        let generation = requestGeneration
+        Task { @MainActor in
+            guard generation == requestGeneration, account?.sessionIdentity == published.session else { return }
             await reload()
-            guard Task.isCancelled == false,
-                  generation == submissionNavigationGeneration,
-                  account?.sessionIdentity == submittedAccount.sessionIdentity,
-                  composerRoute == nil else { return }
-            openThread(threadID: receipt.threadID, forumID: submittedForumID ?? forum.id)
-            submissionNavigationTask = nil
         }
-    }
-
-    private func cancelSubmissionNavigation() {
-        submissionNavigationTask?.cancel()
-        submissionNavigationTask = nil
-        submissionNavigationGeneration += 1
     }
 
     private var resolvedPostingForum: Forum? {

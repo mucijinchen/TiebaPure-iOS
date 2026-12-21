@@ -20,7 +20,7 @@ struct HomeView: View {
     @State private var errorMessage: String?
     @State private var navigationPath: [HomeNavigationRoute] = []
     @State private var programmaticRefreshToken = 0
-    @State private var lastScenePhase: ScenePhase = .inactive
+    @State private var foreground = BackgroundReturn()
     @State private var scrollToTopRequest = 0
     @State private var requestGeneration = 0
     @State private var loadTask: Task<[ThreadSummary], Error>?
@@ -199,15 +199,7 @@ struct HomeView: View {
             threads.removeAll { TiebaContentFilter.shouldKeep(thread: $0) == false }
         }
         .onChange(of: scenePhase) { newPhase in
-            let previousPhase = lastScenePhase
-            lastScenePhase = newPhase
-            guard HomeOpenRefreshPolicy.shouldRefreshOnScenePhaseChange(
-                from: previousPhase,
-                to: newPhase,
-                didLoad: didLoad
-            ) else {
-                return
-            }
+            guard foreground.consume(newPhase), didLoad else { return }
             Task { await reload() }
         }
         .onDisappear {
@@ -608,11 +600,14 @@ struct HomeView: View {
             let next = try await task.value
             guard generation == requestGeneration,
                   requestedSession == account?.sessionIdentity else { return }
-            let visibleNext = next.filter(TiebaContentFilter.shouldKeep(thread:))
+            let visibleNext = PageItems.unseen(
+                next.filter(TiebaContentFilter.shouldKeep(thread:)),
+                excluding: requestedPage == 1 ? [] : threads
+            )
             if requestedPage == 1 {
                 threads = HomeFeedMerge.refresh(existing: threads, incoming: visibleNext)
             } else {
-                threads = HomeFeedMerge.append(existing: threads, incoming: visibleNext)
+                threads.append(contentsOf: visibleNext)
             }
             // Pagination follows the service page, not the number left after
             // applying local block rules.
@@ -709,16 +704,6 @@ enum HomeRefreshAnimationPolicy {
     }
 }
 
-enum HomeOpenRefreshPolicy {
-    static func shouldRefreshOnScenePhaseChange(
-        from previousPhase: ScenePhase,
-        to newPhase: ScenePhase,
-        didLoad: Bool
-    ) -> Bool {
-        didLoad && previousPhase == .background && newPhase == .active
-    }
-}
-
 private enum HomeScrollTarget {
     case top
 }
@@ -731,37 +716,15 @@ enum HomeFeedMerge {
         incoming: [ThreadSummary],
         maximumItemCount: Int = HomeFeedMerge.maximumItemCount
     ) -> [ThreadSummary] {
-        merge(
-            preferred: incoming,
-            fallback: existing,
-            maximumItemCount: maximumItemCount
-        )
-    }
-
-    static func append(
-        existing: [ThreadSummary],
-        incoming: [ThreadSummary],
-        maximumItemCount: Int = HomeFeedMerge.maximumItemCount
-    ) -> [ThreadSummary] {
-        merge(
-            preferred: existing,
-            fallback: incoming,
-            maximumItemCount: maximumItemCount
-        )
-    }
-
-    private static func merge(
-        preferred: [ThreadSummary],
-        fallback: [ThreadSummary],
-        maximumItemCount: Int
-    ) -> [ThreadSummary] {
+        // Bound retained history on refresh only. Truncating an active
+        // pagination session loses items as soon as its cursor advances.
         let boundedCount = max(maximumItemCount, 0)
         guard boundedCount > 0 else { return [] }
         var seen = Set<Int64>()
         var merged: [ThreadSummary] = []
-        merged.reserveCapacity(min(preferred.count + fallback.count, boundedCount))
+        merged.reserveCapacity(min(incoming.count + existing.count, boundedCount))
 
-        for thread in preferred + fallback where seen.insert(thread.id).inserted {
+        for thread in incoming + existing where seen.insert(thread.id).inserted {
             merged.append(thread)
             if merged.count == boundedCount { break }
         }

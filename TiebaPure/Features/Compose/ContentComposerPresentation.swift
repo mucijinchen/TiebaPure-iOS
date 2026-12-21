@@ -68,7 +68,6 @@ private extension ContentDraftDamage {
 
 struct ContentComposerPresentation: View {
     @EnvironmentObject private var environment: AppEnvironment
-    @Environment(\.dismiss) private var dismiss
 
     let account: Account
     let target: ContentSubmissionTarget
@@ -314,7 +313,7 @@ struct ContentComposerPresentation: View {
     }
 
     private func close() {
-        dismiss()
+        // The parent owns the sheet binding and its completion callback.
         onDismiss()
     }
 }

@@ -82,6 +82,7 @@ struct ContentComposerView: View {
 
                     statusSection
                 }
+                .disabled(isBusy || submissionState.didSucceed)
                 .frame(maxWidth: 720, alignment: .leading)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 20)
@@ -97,6 +98,7 @@ struct ContentComposerView: View {
                     if showsEmoticons {
                         Divider()
                         emoticonSection
+                            .disabled(isBusy || submissionState.didSucceed)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -509,7 +511,7 @@ struct ContentComposerView: View {
     }
 
     private func submit() {
-        guard isBusy == false, submissionState.didSucceed == false else { return }
+        guard isBusy == false, photoLoadProgress == nil, !submissionState.didSucceed else { return }
         let request = currentRequest
         if let message = ContentComposerPolicy.validationMessage(for: request) {
             submissionState = .failed(message)
@@ -573,10 +575,8 @@ struct ContentComposerView: View {
                 draftStatusMessage = "草稿保存失败：\(error.localizedDescription)"
             }
             isSavingDraft = false
-            if thenClose, didSave {
-                DispatchQueue.main.async {
-                    closeProgrammatically()
-                }
+            if thenClose, didSave, !hasUnsavedChanges {
+                closeProgrammatically()
             }
         }
     }
@@ -587,7 +587,7 @@ struct ContentComposerView: View {
     }
 
     private func preparePhotoSelection(_ selection: [PhotosPickerItem]) {
-        guard selection.isEmpty == false else { return }
+        guard !isBusy, !submissionState.didSucceed, !selection.isEmpty else { return }
         photoLoadingTask?.cancel()
 
         let remaining = ContentComposerPolicy.remainingImageSlots(
@@ -638,6 +638,7 @@ struct ContentComposerView: View {
     }
 
     private func removeAttachment(id: UUID) {
+        guard !isBusy, !submissionState.didSucceed else { return }
         attachments.removeAll { $0.id == id }
         attachmentErrorMessage = nil
         if submissionState.didSucceed == false {

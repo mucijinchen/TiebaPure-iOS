@@ -606,6 +606,60 @@ final class SavedThreadTests: XCTestCase {
         )))
     }
 
+    func testSavedReadFailureIsDistinctFromEmptyAndRetryPreservesFiles() throws {
+        let directory = try makeTemporaryDirectory()
+        let location = try SecurePersistenceLocation.applicationSupport(baseDirectoryURL: directory)
+        let file = location.directoryURL.appendingPathComponent("saved-threads.json")
+        let damaged = Data("broken".utf8)
+        try damaged.write(to: file)
+        let store = SavedThreadStore(baseDirectoryURL: directory)
+        XCTAssertTrue(store.isReadUnavailable)
+        store.retryInitialRead()
+        XCTAssertTrue(store.isReadUnavailable)
+        XCTAssertThrowsError(try store.clear())
+        XCTAssertEqual(try Data(contentsOf: file), damaged)
+        let empty = SavedThreadStore(baseDirectoryURL: try makeTemporaryDirectory())
+        XCTAssertFalse(empty.isReadUnavailable)
+        XCTAssertTrue(empty.entries.isEmpty)
+    }
+
+    func testSavedReadRetriesTransientLocationFailure() throws {
+        let directory = try makeTemporaryDirectory()
+        let blocked = directory.appendingPathComponent("TiebaPure")
+        try Data().write(to: blocked)
+        let store = SavedThreadStore(baseDirectoryURL: directory)
+        XCTAssertTrue(store.isReadUnavailable)
+        try FileManager.default.moveItem(at: blocked, to: directory.appendingPathComponent("old"))
+        store.retryInitialRead()
+        XCTAssertFalse(store.isReadUnavailable)
+        XCTAssertNil(store.persistenceError)
+    }
+
+    func testAutomaticChecksSkipFreshAndRecentlyFailedSnapshotsAndIgnoreReplacedResults() async throws {
+        let store = SavedThreadStore(baseDirectoryURL: try makeTemporaryDirectory())
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        let base = try await capturedSnapshot()
+        let snapshots = (0..<100).map { index in
+            var copy = base
+            copy.thread.id += Int64(index)
+            for i in copy.posts.indices { copy.posts[i].post.threadID = copy.id }
+            copy.latestCheckedAt = index == 0 ? nil : now
+            return copy
+        }
+        try store.importBackup(snapshots: snapshots, mediaFiles: [:], replacingExisting: true)
+        XCTAssertEqual(store.updateCandidates(automatic: true, now: now).map(\.id), [base.id])
+        store.deferAutomaticCheck(for: base, now: now)
+        XCTAssertTrue(store.updateCandidates(automatic: true, now: now).isEmpty)
+        XCTAssertEqual(store.updateCandidates(automatic: false, now: now).count, 100)
+        XCTAssertEqual(store.updateCandidates(automatic: true, now: now.addingTimeInterval(901)).count, 1)
+        var replacement = base
+        replacement.savedAt = now
+        try store.save(replacement)
+        try await store.recordUpdateChecksWithoutBlocking([base.id: 120], savedVersions: [base.id: base.savedAt])
+        XCTAssertNil(store.snapshot(threadID: base.id)?.latestCheckedAt)
+        XCTAssertEqual(store.updateCandidates(automatic: true, now: now).map(\.id), [base.id])
+    }
+
     private func capturedSnapshot() async throws -> SavedThreadSnapshot {
         try await SavedThreadCaptureService(api: FixtureTiebaAPI()).capture(
             account: nil,

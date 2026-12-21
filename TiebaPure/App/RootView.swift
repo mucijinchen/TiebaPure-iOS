@@ -6,7 +6,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var account: Account?
     @State private var failedFavorites = Set<Int64>()
-    @State private var lastScenePhase: ScenePhase = .inactive
+    @State private var foreground = BackgroundReturn()
     @State private var didLoadAccount = false
     @State private var externalRoute: ExternalRoute?
     @State private var accountTransitionTask: Task<Void, Never>?
@@ -34,11 +34,7 @@ struct RootView: View {
             await signAutomaticallyIfNeeded()
         }
         .onChange(of: scenePhase) { newPhase in
-            let previousPhase = lastScenePhase
-            lastScenePhase = newPhase
-            // "First open of the day" also covers returning from the
-            // background: the store's own per-day stamp keeps it to one run.
-            guard previousPhase == .background, newPhase == .active else { return }
+            guard foreground.consume(newPhase) else { return }
             Task { await signAutomaticallyIfNeeded() }
         }
         .onReceive(environment.accountStore.accountDidChange) { newAccount in
@@ -323,9 +319,7 @@ private struct MainTabView: View {
             }
         }
         .background(
-            TabSelectionObserver {
-                homeRefreshToken += 1
-            }
+            TabSelectionObserver(onReselectHome: reselectHome)
         )
     }
 
@@ -368,13 +362,39 @@ private struct MainTabView: View {
         }
     }
 
+    @State private var reselectPending = false
+
+    private func reselectHome() {
+        // Some systems deliver the tap to SwiftUI, some to the delegate.
+        // Consume at most one signal in the current event turn.
+        guard !reselectPending else { return }
+        reselectPending = true
+        homeRefreshToken &+= 1
+        DispatchQueue.main.async { reselectPending = false }
+    }
+
     private var tabSelection: Binding<RootTab> {
         Binding(
             get: { selectedTab },
             set: { newValue in
-                selectedTab = newValue
+                if selectedTab == .home && newValue == .home {
+                    reselectHome()
+                } else {
+                    selectedTab = newValue
+                }
             }
         )
+    }
+}
+
+struct BackgroundReturn {
+    private var wasBackgrounded = false
+
+    mutating func consume(_ phase: ScenePhase) -> Bool {
+        if phase == .background { wasBackgrounded = true }
+        guard phase == .active, wasBackgrounded else { return false }
+        wasBackgrounded = false
+        return true
     }
 }
 

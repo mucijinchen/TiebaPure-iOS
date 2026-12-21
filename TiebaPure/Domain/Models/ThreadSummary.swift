@@ -1,5 +1,14 @@
 import Foundation
 
+/// Filter after applying local rules. Count actual additions separately from
+/// the server page size, including for a first page that contains duplicates.
+enum PageItems {
+    static func unseen<Item: Identifiable>(_ page: [Item], excluding existing: [Item] = []) -> [Item] {
+        var seen = Set(existing.lazy.map(\.id))
+        return page.filter { seen.insert($0.id).inserted }
+    }
+}
+
 struct ThreadSummary: Identifiable, Equatable, Codable, Sendable {
     var id: Int64
     var forumID: Int64?
