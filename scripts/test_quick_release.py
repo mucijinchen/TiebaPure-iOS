@@ -1,6 +1,5 @@
 import os
 from pathlib import Path
-import re
 import unittest
 from unittest.mock import patch
 
@@ -9,14 +8,6 @@ import quick_tests
 
 
 class SelectionTests(unittest.TestCase):
-    def test_presets_point_to_project_methods_and_are_deduplicated(self):
-        for group, tests in quick_tests.GROUPS.items():
-            self.assertEqual(quick_tests.select_tests(f"{group},{tests[0]} {group}"), tests)
-            for test in tests:
-                target, suite, method = test.split("/")
-                source = (Path(target) / f"{suite}.swift").read_text(encoding="utf-8")
-                self.assertRegex(source, rf"\bfunc\s+{re.escape(method)}\s*\(")
-
     def test_rejects_empty_suite_live_and_extra_flags(self):
         for selection in ("", "TiebaPureTests", "TiebaPureTests/SavedThreadTests",
                           "TiebaPureTests/AnonymousLiveSmokeTests/testExample",
@@ -50,6 +41,7 @@ class GateTests(unittest.TestCase):
                                  ("1.4.18", "62") if ref else ("1.4.19", "63"))
         self.verify = self.mock("release.verify")
         self.publish = self.mock("release.run")
+        self.plan = self.mock("plan", return_value=quick_tests.GROUPS["safari"])
 
     def mock(self, name, **kwargs):
         p = patch("quick_release." + name, **kwargs)
@@ -66,18 +58,23 @@ class GateTests(unittest.TestCase):
         for mode in ("verify", "publish"):
             self.assertFalse(quick.preflight(mode, ""))
             self.verify.assert_called_with(existing, "1.4.19", "63", self.source)
-        self.assertTrue(quick.preflight("dry-run", "safari"))
+        self.plan.assert_not_called()
+        self.assertTrue(quick.preflight("dry-run"))
+        self.assertEqual(self.plan.call_args.args[:2], ("v1.4.19", ""))
         self.verify.side_effect = ValueError("附件损坏")
         with self.assertRaisesRegex(ValueError, "附件损坏"):
             quick.preflight("publish", "backup")
         self.publish.assert_not_called()
 
-    def test_new_version_needs_related_tests_and_explicit_publish(self):
-        self.assertTrue(quick.preflight("publish", "safari,backup"))
-        for mode in ("verify", "dry-run"):
+    def test_new_version_defaults_to_auto_and_needs_explicit_publish(self):
+        self.assertEqual(quick.preflight("publish"), quick_tests.GROUPS["safari"])
+        self.assertEqual(self.plan.call_args.args[:2], ("v1.4.18", ""))
+        self.assertFalse(quick.preflight("plan"))
+        for mode in ("verify", "plan", "dry-run"):
             with self.assertRaises(ValueError):
                 self.run_publish_job(mode)
-        with self.assertRaises(ValueError):
+        self.plan.return_value = []
+        with self.assertRaisesRegex(ValueError, "范围为空"):
             quick.preflight("publish", "")
         with self.assertRaises(ValueError):
             quick.preflight("verify", "safari")

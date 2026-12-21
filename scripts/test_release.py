@@ -1,5 +1,6 @@
 import hashlib
 import io
+import os
 from pathlib import Path
 import plistlib
 import tempfile
@@ -35,6 +36,9 @@ class ReleaseTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name)
+        summary = patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(self.path / "summary.md"))
+        summary.start()
+        self.addCleanup(summary.stop)
         ipa = sample_ipa()
         digest = hashlib.sha256(ipa).hexdigest()
         self.data = {release.IPA: ipa, release.SUMS: f"{digest}  {release.IPA}\n".encode()}
@@ -61,6 +65,8 @@ class ReleaseTests(unittest.TestCase):
     def test_existing_release_is_verified_without_local_build_or_upload(self):
         release.run("publish", self.path)
         self.create.assert_not_called()
+        self.assertIn("/releases/download/v1.4.19/TiebaPure-unsigned.ipa",
+                      (self.path / "summary.md").read_text(encoding="utf-8"))
 
     def test_missing_or_corrupt_asset_never_triggers_overwrite(self):
         self.meta["assets"].pop()

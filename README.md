@@ -64,17 +64,22 @@ xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
 
 ## 快速发布
 
-在 [Actions → 快速发布 IPA](https://github.com/mucijinchen/TiebaPure-iOS/actions/workflows/quick-release.yml) 选择 `main` 和运行模式。该工作流只接受手动触发，原有完整 CI 仍会在常规推送时运行。
+在 [Actions → 快速发布 IPA](https://github.com/mucijinchen/TiebaPure-iOS/actions/workflows/quick-release.yml) 选择 `main` 和运行模式，**测试范围留空即可**。原有完整 CI 仍会在常规推送时运行。
 
 | 模式 | 行为 |
 | --- | --- |
 | `verify`（默认） | 只读核验当前版本的公开 Release 和两个下载附件，不申请 Mac 构建机 |
-| `dry-run` | 执行指定回归、打包并保留 7 天 Actions 产物，不创建标签或 Release |
-| `publish` | 已发布则核验后结束。新版本通过指定回归后自动打包、发布、回下载核验 |
+| `plan` | 仅在 Actions 摘要中预览自动选出的测试，不要求先升级版本，不申请 Mac 构建机 |
+| `dry-run` | 按自动清单回归、打包并保留 7 天 Actions 产物，不创建标签或 Release |
+| `publish` | 已发布则核验后结束。新版本通过自动选测后打包、发布、回下载核验，并在摘要里提供 IPA 直链 |
 
 1. 发布新版本前，同步提高主程序与扩展的版本、构建号，更新 `project.yml` 和 Xcode 工程。若本次只走快速发布，在推送到 `main` 的提交消息中加入 `[skip ci]`，避免同时触发完整 CI。
 2. 在提交正文中为每条说明单独写一行 `更新：改进备份恢复提示`。工作流汇总上个版本以来的说明，缺少说明时采用中文提交标题，去重后附上变更链接和校验值。
-3. 构建时在 `tests` 填写本次相关组，可用逗号组合，如 `backup,typography`。可选组为 `safari`（分享扩展）、`backup`（备份）、`favorites`（收藏）、`composer`（表情编辑）、`typography`（动态字号）、`home`（首页刷新）。也可填写具体的离线 iPhone XCTest 方法，如 `TiebaPureTests/SavedThreadTests/testEmptyReplacementCannotEraseLocalThreads`。不接受整套测试目标。漏跑、跳过或失败均停止打包。
+3. 选择 `publish` 即可。命令行可用 `gh workflow run quick-release.yml --ref main -f mode=publish`。
+
+[选测脚本](scripts/affected_tests.py) 比较最近正式版标签与本次提交之间的全部改动。按文件路径和改动内容合并[功能组](scripts/quick_tests.py)，加入新增或修改的离线 iPhone XCTest 方法，再去重。改名同时检查新旧路径。单纯提高版本号不会扩大选测范围。未识别的应用模块会追加启动和 Safari 分享检查。只有打包、文档或版本变更时检查 Safari 分享。新功能可在上述两个脚本中补充对应规则和用例。
+
+预检生成清单并传给 Mac。可选的 `tests` 参数仅追加用例，例如 `backup,typography` 或具体的 `Target/Class/testMethod`。不会运行真实账号、线上冒烟或 iPad 专属测试。实际通过清单必须与计划一致，漏跑、跳过或失败均停止打包。
 
 正式发布前会再次检查主分支和标签。发现同版本应用改动、孤立标签或错误附件时停止，不覆盖已有文件。发布后会从公开下载地址重新获取 `TiebaPure-unsigned.ipa` 和 `SHA256SUMS.txt`，核对 GitHub 记录、原始 IPA 摘要、版本、可执行文件和 Safari 分享扩展。若回下载暂时失败，可用 `verify` 复核。
 

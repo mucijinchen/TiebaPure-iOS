@@ -5,13 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "verify 只核验已有版本，dry-run 演练构建，publish 发布新版本"
+        description: "verify 核验已有版本，plan 预览自动选测，dry-run 演练构建，publish 发布新版本"
         type: choice
         required: true
         default: verify
-        options: [verify, dry-run, publish]
+        options: [verify, plan, dry-run, publish]
       tests:
-        description: "构建时必填。逗号分隔 safari、backup、favorites、composer、typography、home 或 Target/Class/testMethod"
+        description: "留空自动选测。可选追加功能组或 Target/Class/testMethod，逗号分隔"
         type: string
         required: false
 
@@ -24,7 +24,6 @@ concurrency:
 
 env:
   RELEASE_MODE: ${{ inputs.mode }}
-  REGRESSION_TESTS: ${{ inputs.tests }}
 
 jobs:
   preflight:
@@ -33,6 +32,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       build: ${{ steps.check.outputs.build }}
+      tests: ${{ steps.check.outputs.tests }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -40,10 +40,11 @@ jobs:
           persist-credentials: false
       - name: 回归测试发布脚本
         run: python3 -B -m unittest discover -b -s scripts -p 'test_*release.py'
-      - name: 检查版本，回下载核验已有附件
+      - name: 检查版本，核验已有附件或按版本差异选择回归测试
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          EXTRA_TESTS: ${{ inputs.tests }}
         run: python3 -B scripts/quick_release.py preflight
 
   build:
@@ -61,13 +62,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: 仅执行指定回归并核对 XCTest 报告
+      - name: 执行自动选出的回归并核对 XCTest 报告
+        env:
+          REGRESSION_TESTS: ${{ needs.preflight.outputs.tests }}
         run: |
           set -eo pipefail
+          test -n "$REGRESSION_TESTS"
           source scripts/ci-simulator.sh
           SIMULATOR_UDID="$(ci_create_simulator "$(ci_iphone_device_type)" 'TiebaPure Quick')"
           test -n "$SIMULATOR_UDID"
           export SIMULATOR_UDID
+          trap 'xcrun simctl shutdown "$SIMULATOR_UDID" || true' EXIT
           python3 -B scripts/quick_tests.py
       - name: 打包未签名 Release，验证 Safari 扩展，生成中文日志和校验文件
         run: |

@@ -149,6 +149,9 @@ def verify(release, version, build, sha, expected_digest=None):
     if expected_digest:
         require(digest == expected_digest, "上传后的 IPA 与本地文件不匹配")
     print(f"已核验 {tag} ({build})  SHA-256 {digest}")
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            print(f"[下载已核验的 {tag}（{build}）IPA]({WEB}/releases/download/{tag}/{IPA})\n", file=summary)
 
 
 def run(mode, directory):

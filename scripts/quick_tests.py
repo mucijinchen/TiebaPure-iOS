@@ -1,4 +1,4 @@
-"""Run only the requested offline XCTest methods and check the actual result bundle."""
+"""Run the resolved offline XCTest methods and check the actual result bundle."""
 import json
 import os
 from pathlib import Path
@@ -38,16 +38,102 @@ GROUPS = {
         "TiebaPureTests/TiebaPureSmokeTests/testHomeRefreshAnimationPolicySupportsUITestTimingAndAnimationOverrides",
         "TiebaPureUITests/TiebaPureUITests/testHomeTabReselectWithNormalAnimations",
     ],
+    "launch": [
+        "TiebaPureUITests/TiebaPureUITests/testLaunchShowsHomeWithoutLoginAndRootTabs",
+    ],
+    "compatibility": [
+        "TiebaPureTests/CompatibleUIFoundationTests/testInitialAppearanceReportsCurrentValueAsOldAndNew",
+        "TiebaPureTests/CompatibleUIFoundationTests/testUpdateSuppressesEqualValuesAndRetainsOldNewOrdering",
+    ],
+    "navigation": [
+        "TiebaPureTests/HomeNavigationTests/testHomeReselectIsHandledBeforeNativeNavigationCanChange",
+        "TiebaPureTests/NavigationSourceLifecycleTests/testLocalDestinationKeepsSourceAliveUntilItReappears",
+    ],
+    "forum": [
+        "TiebaPureTests/TiebaPureSmokeTests/testForumThreadsRequestKeySeparatesAccountForumCategoryAndPage",
+        "TiebaPureTests/SearchAPITests/testForumCategoryProtobufRequestEncodesFirstPageAndPaginationFields",
+        "TiebaPureUITests/TiebaPureUITests/testForumLatestMenuSwitchesReplyPublishAndFeaturedCategories",
+    ],
+    "sign": [
+        "TiebaPureTests/ForumSignTests/testSignFieldsCarryCredentialsForumAndTBS",
+        "TiebaPureTests/ForumSignTests/testAlreadySignedCodeIsAnOutcomeNotAFailure",
+    ],
+    "thread": [
+        "TiebaPureTests/ThreadPageMainPostPolicyTests/testLaterPageKeepsAlreadyLoadedMainPost",
+        "TiebaPureTests/ContentMappingTests/testThreadPageKeepsFirstFloorPostAsMainPost",
+        "TiebaPureUITests/TiebaPureUITests/testThreadRecoversMainPostBeforeShowingReplies",
+    ],
+    "search": [
+        "TiebaPureTests/SearchAPITests/testGlobalSearchMapsReplyResultAndMedia",
+        "TiebaPureTests/StateRegressionTests/testSearchHistoryPersistsDeduplicatesLimitsAndDeletes",
+        "TiebaPureUITests/TiebaPureUITests/testSearchResultRoutesToMatchedReply",
+    ],
+    "messages": [
+        "TiebaPureTests/MessageAPITests/testReplyMessagesPostsSignedFormToReplyMePath",
+        "TiebaPureTests/MessageAPITests/testAtMessagesPostsToAtMePathAndMapsAtList",
+    ],
+    "profile": [
+        "TiebaPureTests/UserProfileTests/testProfileRequestUsesCurrentUserShapeForOwnProfile",
+        "TiebaPureTests/UserProfileTests/testProfileRequestUsesGuestTargetForAnotherUser",
+        "TiebaPureUITests/TiebaPureUITests/testThreadAuthorOpensPublicUserProfile",
+    ],
+    "social": [
+        "TiebaPureTests/SocialRelationshipStateTests/testUserStateMatchesIDAndPortraitAliasesAndCanBeResetPerAccount",
+        "TiebaPureUITests/TiebaPureUITests/testLoggedInUserCanToggleProfileFollowState",
+    ],
+    "auth": [
+        "TiebaPureTests/AuthSessionTests/testMemoryAccountStoreSavesLoadsAndClearsOneAccount",
+        "TiebaPureTests/SessionExpirationMonitorTests/testHandlingPolicyRequiresCurrentSessionAndDeduplicates",
+    ],
+    "network": [
+        "TiebaPureTests/FixtureDecodingTests/testHandCraftedThreadPageWireBytesDecodeAndMapToDomain",
+        "TiebaPureTests/FixtureDecodingTests/testHandCraftedPersonalizedWireBytesDecodeThreadAndAuthor",
+        "TiebaPureTests/FixtureDecodingTests/testRequestSchemasPreserveFieldNumbersWireTypesAndPresence",
+    ],
+    "storage": [
+        "TiebaPureTests/FileOrderedCollectionPersistenceTests/testAdaptersPersistIndependentOrderedSnapshotsAcrossReopen",
+        "TiebaPureTests/StateRegressionTests/testBrowsingHistoryPersistsDeduplicatesLimitsAndDeletes",
+        "TiebaPureTests/StateRegressionTests/testLocalThreadLibraryPersistsReadingPositions",
+    ],
+    "filter": [
+        "TiebaPureTests/ContentFilterTests/testFilterDropsLiveThreadButKeepsVideoThread",
+        "TiebaPureUITests/TiebaPureUITests/testThreadMainPostBlocklistShowsExplicitBlockedStateInsteadOfReplies",
+    ],
+    "draft": [
+        "TiebaPureTests/ContentDraftTests/testDraftsAreIsolatedByAccountAndTarget",
+        "TiebaPureTests/ContentDraftTests/testAsyncDraftPathRoundTripsAttachments",
+    ],
+    "posting": [
+        "TiebaPureTests/ContentSubmissionCoordinatorTests/testFixtureNewThreadMatchingComposerRequestCompletesAndIsVisible",
+        "TiebaPureTests/ContentSubmissionCoordinatorTests/testIdenticalConcurrentSubmissionsShareOneNetworkWrite",
+        "TiebaPureUITests/TiebaPureUITests/testLoggedInUserCanAcknowledgeComposeRiskSaveDraftAndPublishThread",
+    ],
+    "video": [
+        "TiebaPureTests/VideoPreviewTests/testPlaybackStartsOnlyAfterPresentationAndStopsForDismissal",
+        "TiebaPureTests/VideoAudioSessionTests/testMoviePlaybackIgnoresSilentSwitchAndRestoresHostConfiguration",
+    ],
+    "image": [
+        "TiebaPureTests/ContentMappingTests/testMapsImageContentSizeAndOriginalURL",
+        "TiebaPureUITests/TiebaPureUITests/testFullScreenImageOffersDownloadAndTapReturnsToSource",
+    ],
+    "voice": [
+        "TiebaPureTests/VoicePlaybackControlTests/testIdlePresentationUsesFixtureDurationAndRequiresExplicitTap",
+        "TiebaPureTests/VoicePlaybackControlTests/testLoadingPresentationExposesBoundedPercentageAndDisablesDuplicateTap",
+    ],
 }
+
+
+def offline_method(test):
+    return bool(re.fullmatch(r"TiebaPure(?:UI)?Tests/[A-Za-z_]\w*/test\w+", test, re.ASCII)
+                and "/AnonymousLiveSmokeTests/" not in test and "/testLive" not in test
+                and "/testIPad" not in test)
 
 
 def select_tests(selection):
     tests = []
     for item in re.split(r"[,\s]+", selection.strip()):
         for test in GROUPS.get(item, [item]):
-            require(re.fullmatch(r"TiebaPure(?:UI)?Tests/[A-Za-z_]\w*/test\w+", test, re.ASCII)
-                    and "/AnonymousLiveSmokeTests/" not in test and "/testLive" not in test
-                    and "/testIPad" not in test, "请指定有效的离线 iPhone 回归测试组或单个测试方法")
+            require(offline_method(test), "请指定有效的离线 iPhone 回归测试组或单个测试方法")
             tests.append(test)
     return list(dict.fromkeys(tests))
 
