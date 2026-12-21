@@ -53,7 +53,7 @@ jobs:
     outputs:
       artifact: ${{ steps.bundle.outputs.artifact-id }}
     runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 55
+    timeout-minutes: 75
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       DERIVED_DATA: /tmp/TiebaPureQuickRelease

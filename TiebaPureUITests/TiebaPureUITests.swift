@@ -1933,21 +1933,17 @@ final class TiebaPureUITests: XCTestCase {
     }
 
     func testHomeTabReselectDuringInFlightRefreshReturnsToTop() {
-        let app = launchApp(
-            scenario: "slowHomeRefresh",
-            disableAnimations: false
-        )
+        // The separate normal-animation test exercises the spinner. Here the
+        // second tap must land while the delayed network request is in flight.
+        let app = launchApp(scenario: "slowHomeRefresh")
         let firstTitle = app.buttons["确定性主帖：回复筛选与媒体布局"]
         XCTAssertTrue(firstTitle.waitForExistence(timeout: 25))
         let tabCoordinate = rootTabCoordinate("首页", in: app)
         tabCoordinate.tap()
         let indicator = app.descendants(matching: .any)["home-refresh-animation"]
         XCTAssertTrue(indicator.waitForExistence(timeout: 5), "首次重选应真正开始刷新")
-        // Avoid re-resolving the animating scroll view's accessibility tree.
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.77))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.21))
-        start.press(forDuration: 0.05, thenDragTo: end)
-        if firstTitle.isHittable { start.press(forDuration: 0.05, thenDragTo: end) }
+        app.swipeUp()
+        if firstTitle.isHittable { app.swipeUp() }
         XCTAssertFalse(firstTitle.isHittable, "应先滚离列表顶部")
         XCTAssertTrue(indicator.exists, "复现必须发生在请求仍未结束时")
         tabCoordinate.tap()
