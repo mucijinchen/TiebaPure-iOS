@@ -423,6 +423,59 @@ final class SavedThreadTests: XCTestCase {
         XCTAssertEqual(persisted.first { $0.id == update.id }?.thread.title, update.thread.title)
     }
 
+    func testReplacementPreviewMatchesCommittedChangesAndCountsOverlapOnce() async throws {
+        let directory = try makeTemporaryDirectory()
+        let store = SavedThreadStore(baseDirectoryURL: directory)
+        let base = try await capturedSnapshot()
+        func copy(_ offset: Int64) -> SavedThreadSnapshot {
+            var snapshot = base
+            snapshot.thread.id += offset
+            for i in snapshot.posts.indices { snapshot.posts[i].post.threadID = snapshot.thread.id }
+            return snapshot
+        }
+        var older = base
+        older.thread.title = "备份版本"
+        older.savedAt = base.savedAt.addingTimeInterval(-60)
+        let imported = [older, copy(3)]
+        let empty = SavedThreadReplacementPreview(existing: [], imported: imported)
+        XCTAssertEqual([empty.deleted, empty.overwritten, empty.added], [0, 0, 2])
+        try store.importBackup(snapshots: [base, copy(1), copy(2)], mediaFiles: [:], replacingExisting: true)
+        let preview = SavedThreadReplacementPreview(existing: store.entries, imported: imported)
+        XCTAssertEqual([preview.deleted, preview.overwritten, preview.added], [2, 1, 1])
+        XCTAssertTrue(preview.message.contains("删除 2 个帖子，覆盖 1 个帖子，新增 1 个帖子"))
+        XCTAssertEqual(store.entries.count, 3)
+        try await store.recordUpdateChecksWithoutBlocking([base.id: base.thread.replyCount + 1])
+        let count = try await store.importBackupWithoutBlocking(
+            snapshots: imported, mediaFiles: [:], replacingExisting: true, expectedReplacement: preview
+        )
+        XCTAssertEqual(count, preview.overwritten + preview.added)
+        let saved = SavedThreadStore(baseDirectoryURL: directory)
+        XCTAssertEqual(Set(saved.entries.map(\.id)), Set(imported.map(\.id)))
+        XCTAssertEqual(saved.snapshot(threadID: base.id)?.thread.title, older.thread.title)
+    }
+
+    func testReplacementRejectsStalePreviewEvenWhenCountsMatch() async throws {
+        let directory = try makeTemporaryDirectory()
+        let store = SavedThreadStore(baseDirectoryURL: directory)
+        let original = try await capturedSnapshot()
+        try store.save(original)
+        let preview = SavedThreadReplacementPreview(existing: store.entries, imported: [original])
+        var newer = original
+        newer.savedAt = original.savedAt.addingTimeInterval(60)
+        newer.thread.title = "预览后保存"
+        try store.save(newer)
+        do {
+            try await store.importBackupWithoutBlocking(
+                snapshots: [original], mediaFiles: [:], replacingExisting: true, expectedReplacement: preview
+            )
+            XCTFail("Stale preview must not overwrite a newer local save")
+        } catch {
+            XCTAssertEqual(error as? SavedThreadError, .replacementPreviewChanged)
+        }
+        let saved = SavedThreadStore(baseDirectoryURL: directory)
+        XCTAssertEqual(saved.snapshot(threadID: original.id)?.thread.title, newer.thread.title)
+    }
+
     func testEmptyReplacementCannotEraseLocalThreads() async throws {
         let directory = try makeTemporaryDirectory()
         let store = SavedThreadStore(baseDirectoryURL: directory)

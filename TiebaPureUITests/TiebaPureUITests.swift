@@ -9,7 +9,7 @@ final class TiebaPureUITests: XCTestCase {
 
     func testAccessibilityTextOpensThreadFromHome() {
         let app = launchApp(additionalArguments: [
-            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityExtraLarge"
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraLarge.rawValue
         ])
         let first = app.buttons["确定性主帖：回复筛选与媒体布局"]
         XCTAssertTrue(first.waitForExistence(timeout: 25))
@@ -857,6 +857,39 @@ final class TiebaPureUITests: XCTestCase {
         let updatedLike = app.buttons["home-like-button-1001"]
         XCTAssertTrue(updatedLike.waitForExistence(timeout: 8))
         XCTAssertTrue(waitForLikeState(updatedLike, label: "取消点赞", count: 13))
+    }
+
+    func testComposerEmoticonGrowsAndInsertsAtAccessibilitySize() {
+        let app = launchApp(account: "loggedIn", additionalArguments: [
+            "UITEST_RESET_CONTENT_SUBMISSION",
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue
+        ])
+        openFirstFollowedForum(in: app)
+        let compose = app.buttons["forum-new-thread-button"]
+        XCTAssertTrue(compose.waitForExistence(timeout: 10))
+        compose.tap()
+        let accept = app.alerts["实验性发布功能"].buttons["了解并继续"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 10))
+        accept.tap()
+        let picker = app.buttons["表情"]
+        XCTAssertTrue(waitForHittable(picker, expected: true, timeout: 10))
+        picker.tap()
+        let first = app.buttons["content-composer-emoticon-image_emoticon1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        let frame = first.frame
+        XCTAssertTrue(first.isEnabled)
+        XCTAssertGreaterThan(frame.height, 44)
+        XCTAssertGreaterThan(frame.width, 44)
+        XCTAssertEqual(first.label, "插入呵呵表情")
+        // Tap the visible cell itself, without XCTest scrolling the editor underneath the panel.
+        let screen = app.frame
+        XCTAssertTrue(screen.contains(frame))
+        app.coordinate(withNormalizedOffset: CGVector(
+            dx: (frame.midX - screen.minX) / screen.width,
+            dy: (frame.midY - screen.minY) / screen.height
+        )).tap()
+        app.buttons["收起表情"].tap()
+        XCTAssertTrue(waitForValueContaining("#(呵呵)", on: app.textViews["正文内容"], timeout: 8))
     }
 
     func testLoggedInUserCanAcknowledgeComposeRiskSaveDraftAndPublishThread() {

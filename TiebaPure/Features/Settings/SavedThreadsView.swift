@@ -16,8 +16,11 @@ struct SavedThreadsView: View {
     @State private var backupDocument: SavedThreadBackupDocument?
     @State private var showsBackupExporter = false
     @State private var showsBackupImporter = false
-    @State private var pendingImport: SavedThreadBackupDocument?
-    @State private var showsImportOptions = false
+    private struct PendingImport {
+        let document: SavedThreadBackupDocument
+        let preview: SavedThreadReplacementPreview
+    }
+    @State private var pendingImport: PendingImport?
     @State private var confirmsClear = false
 
     init(account: Account? = nil) {
@@ -141,16 +144,20 @@ struct SavedThreadsView: View {
         }
         .confirmationDialog(
             "如何恢复这份备份？",
-            isPresented: $showsImportOptions,
-            titleVisibility: .visible
-        ) {
-            Button("合并到现有保存") { applyPendingImport(replacingExisting: false) }
+            isPresented: Binding(
+                get: { pendingImport != nil },
+                set: { if !$0 { pendingImport = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingImport
+        ) { pending in
+            Button("合并到现有保存") { applyPendingImport(pending, replacingExisting: false) }
             Button("替换现有保存", role: .destructive) {
-                applyPendingImport(replacingExisting: true)
+                applyPendingImport(pending, replacingExisting: true)
             }
-            Button("取消", role: .cancel) { pendingImport = nil }
-        } message: {
-            Text("备份不包含账号登录状态。合并时，同一帖子保留保存时间较新的版本。超过 100 帖时将取消合并。替换会删除备份中没有的本地帖子及媒体。")
+            Button("取消", role: .cancel) {}
+        } message: { pending in
+            Text("\(pending.preview.message)\n\n合并会保留同一帖子中保存时间较新的版本，超过 \(SavedThreadPolicy.maximumSavedThreads) 帖时取消合并。备份不包含账号登录状态。")
         }
         .confirmationDialog(
             "清空全部本地保存？",
@@ -276,10 +283,15 @@ struct SavedThreadsView: View {
             isManagingBackup = true
             Task {
                 do {
-                    pendingImport = try await Task.detached(priority: .userInitiated) {
+                    let document = try await Task.detached(priority: .userInitiated) {
                         try SavedThreadBackupDocument.load(from: url)
                     }.value
-                    showsImportOptions = true
+                    pendingImport = PendingImport(
+                        document: document,
+                        preview: SavedThreadReplacementPreview(
+                            existing: store.entries, imported: document.snapshots
+                        )
+                    )
                 } catch {
                     errorMessage = error.localizedDescription
                 }
@@ -290,20 +302,20 @@ struct SavedThreadsView: View {
         }
     }
 
-    private func applyPendingImport(replacingExisting: Bool) {
-        guard let pendingImport, isManagingBackup == false else { return }
-        // Only the running import should retain the mapped media.
-        self.pendingImport = nil
+    private func applyPendingImport(_ pending: PendingImport, replacingExisting: Bool) {
+        guard isManagingBackup == false else { return }
+        pendingImport = nil
         isManagingBackup = true
         Task {
             do {
                 let count = try await store.importBackupWithoutBlocking(
-                    snapshots: pendingImport.snapshots,
-                    mediaFiles: pendingImport.mediaFiles,
-                    replacingExisting: replacingExisting
+                    snapshots: pending.document.snapshots,
+                    mediaFiles: pending.document.mediaFiles,
+                    replacingExisting: replacingExisting,
+                    expectedReplacement: replacingExisting ? pending.preview : nil
                 )
                 refreshStorageUsage()
-                resultMessage = "已导入 \(count) 个帖子，跳过 \(pendingImport.snapshots.count - count) 个本地版本相同或更新的帖子。"
+                resultMessage = "已导入 \(count) 个帖子，跳过 \(pending.document.snapshots.count - count) 个本地版本相同或更新的帖子。"
             } catch {
                 errorMessage = error.localizedDescription
             }

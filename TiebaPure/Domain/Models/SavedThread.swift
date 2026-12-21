@@ -125,6 +125,7 @@ enum SavedThreadError: LocalizedError, Equatable {
     case saveCapacityExceeded
     case mergeCapacityExceeded
     case invalidBackup
+    case replacementPreviewChanged
 
     var errorDescription: String? {
         switch self {
@@ -152,6 +153,8 @@ enum SavedThreadError: LocalizedError, Equatable {
             return "合并后将超过 100 个帖子，未更改本地保存。请先备份并整理已有帖子。"
         case .invalidBackup:
             return "备份文件无效或已损坏。"
+        case .replacementPreviewChanged:
+            return "本地保存的帖子已变化，本次未替换。请重新选择备份并核对数量。"
         }
     }
 }
@@ -166,6 +169,27 @@ enum SavedThreadPolicy {
     // Allow a full thread plus its manifest. Keep the aggregate bounded.
     static let maximumBackupBytes = maximumMediaBytesPerThread + maximumStorageByteCount
     static let maximumBackupEntries = 5_000
+}
+
+struct SavedThreadReplacementPreview: Equatable, Sendable {
+    // Ignore automatic reply checks, but detect re-saves even when counts match.
+    private let localVersions: [Int64: Date]
+    private let incomingIDs: Set<Int64>
+    let overwritten: Int
+
+    init(existing: [SavedThreadSnapshot], imported: [SavedThreadSnapshot]) {
+        let versions = Dictionary(existing.map { ($0.id, $0.savedAt) }, uniquingKeysWith: max)
+        localVersions = versions
+        incomingIDs = Set(imported.map(\.id))
+        overwritten = incomingIDs.intersection(versions.keys).count
+    }
+
+    var deleted: Int { localVersions.count - overwritten }
+    var added: Int { incomingIDs.count - overwritten }
+
+    var message: String {
+        "替换预计删除 \(deleted) 个帖子，覆盖 \(overwritten) 个帖子，新增 \(added) 个帖子。删除或覆盖时，原有的离线媒体也会被移除。"
+    }
 }
 
 @MainActor
@@ -276,13 +300,18 @@ final class SavedThreadStore: ObservableObject {
         func importBackup(
             imported: [SavedThreadSnapshot],
             prepared: [PreparedSavedThreadMedia],
-            replacingExisting: Bool
+            replacingExisting: Bool,
+            expectedReplacement: SavedThreadReplacementPreview?
         ) throws -> (MutationResult, Int) {
             var importedCount = 0
             let result = try coordinator.perform {
                 try Task.checkCancellation()
                 guard imported.count == prepared.count else { throw SavedThreadError.invalidBackup }
                 let existing = try SavedThreadStore.normalized(file.load() ?? [])
+                if replacingExisting, let expectedReplacement,
+                   expectedReplacement != SavedThreadReplacementPreview(existing: existing, imported: imported) {
+                    throw SavedThreadError.replacementPreviewChanged
+                }
                 let plan = try SavedThreadStore.backupImportPlan(
                     imported: imported,
                     existing: existing,
@@ -497,7 +526,8 @@ final class SavedThreadStore: ObservableObject {
     func importBackupWithoutBlocking(
         snapshots: [SavedThreadSnapshot],
         mediaFiles: [Int64: [String: Data]],
-        replacingExisting: Bool
+        replacingExisting: Bool,
+        expectedReplacement: SavedThreadReplacementPreview? = nil
     ) async throws -> Int {
         let imported = try Self.normalized(snapshots)
         guard !imported.isEmpty, imported.count <= SavedThreadPolicy.maximumSavedThreads else {
@@ -528,7 +558,8 @@ final class SavedThreadStore: ObservableObject {
             let (result, count) = try await mutationActor.importBackup(
                 imported: imported,
                 prepared: prepared,
-                replacingExisting: replacingExisting
+                replacingExisting: replacingExisting,
+                expectedReplacement: expectedReplacement
             )
             apply(result)
             return count

@@ -63,6 +63,22 @@ final class ContentComposerPolicyTests: XCTestCase {
         )
     }
 
+    func testEmoticonGridFitsScaledButtonsAndPreservesTouchTargets() {
+        let small = ComposerEmoticonLayout(scaledSize: 36, singleRow: false)
+        XCTAssertEqual(small.size, 44)
+        XCTAssertEqual(small.rows.count, 2)
+        XCTAssertEqual(small.height, 100)
+
+        let larger = ComposerEmoticonLayout(scaledSize: 56.25, singleRow: false)
+        XCTAssertEqual(larger.size, 57)
+        XCTAssertEqual(larger.height, 126)
+
+        let accessible = ComposerEmoticonLayout(scaledSize: 120, singleRow: true)
+        XCTAssertEqual(accessible.rows.count, 1)
+        XCTAssertEqual(accessible.size, 120)
+        XCTAssertEqual(accessible.height, 124)
+    }
+
     func testEmoticonInsertionSeparatesTokenFromExistingText() {
         XCTAssertEqual(ContentComposerPolicy.appendingEmoticon("#(滑稽)", to: ""), "#(滑稽)")
         XCTAssertEqual(ContentComposerPolicy.appendingEmoticon("#(滑稽)", to: "正文"), "正文 #(滑稽)")

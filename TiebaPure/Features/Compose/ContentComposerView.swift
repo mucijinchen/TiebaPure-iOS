@@ -29,6 +29,9 @@ struct ContentComposerView: View {
 
     @FocusState private var focusedField: ContentComposerField?
     @ScaledMetric(relativeTo: .body) private var editorMinimumHeight = 180
+    @ScaledMetric(relativeTo: .caption) private var scaledEmoticonSize: CGFloat = 44
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     init(
         target: ContentSubmissionTarget,
@@ -252,7 +255,11 @@ struct ContentComposerView: View {
     }
 
     private var emoticonSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let layout = ComposerEmoticonLayout(
+            scaledSize: scaledEmoticonSize,
+            singleRow: dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
+        )
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("表情")
                     .font(.headline)
@@ -269,12 +276,9 @@ struct ContentComposerView: View {
             }
 
             ScrollView(.horizontal) {
-                LazyHGrid(
-                    rows: [GridItem(.fixed(44), spacing: 8), GridItem(.fixed(44), spacing: 8)],
-                    spacing: 8
-                ) {
+                LazyHGrid(rows: layout.rows, spacing: layout.spacing) {
                     ForEach(ContentComposerEmoticonCatalog.entries) { entry in
-                        ContentComposerEmoticonButton(entry: entry) {
+                        ContentComposerEmoticonButton(entry: entry, size: layout.size) {
                             bodyText = ContentComposerPolicy.appendingEmoticon(
                                 entry.token,
                                 to: bodyText
@@ -282,10 +286,10 @@ struct ContentComposerView: View {
                         }
                     }
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, layout.inset)
             }
             .scrollIndicators(.hidden)
-            .frame(height: 98)
+            .frame(height: layout.height)
         }
     }
 
@@ -1054,14 +1058,36 @@ private enum ContentComposerEmoticonCatalog {
     }
 }
 
+struct ComposerEmoticonLayout {
+    let size: CGFloat
+    let rowCount: Int
+    let spacing: CGFloat = 8
+    let inset: CGFloat = 2
+
+    init(scaledSize: CGFloat, singleRow: Bool) {
+        size = max(44, scaledSize.rounded(.up))
+        rowCount = singleRow ? 1 : 2
+    }
+
+    var rows: [GridItem] {
+        Array(repeating: GridItem(.fixed(size), spacing: spacing), count: rowCount)
+    }
+
+    var height: CGFloat {
+        CGFloat(rowCount) * size + CGFloat(rowCount - 1) * spacing + 2 * inset
+    }
+}
+
 private struct ContentComposerEmoticonButton: View {
     let entry: ContentComposerEmoticon
+    let size: CGFloat
     let action: () -> Void
 
     @StateObject private var artwork: TiebaEmoticonArtworkObserver
 
-    init(entry: ContentComposerEmoticon, action: @escaping () -> Void) {
+    init(entry: ContentComposerEmoticon, size: CGFloat, action: @escaping () -> Void) {
         self.entry = entry
+        self.size = size
         self.action = action
         _artwork = StateObject(wrappedValue: TiebaEmoticonArtworkObserver(
             imageNames: [entry.imageName]
@@ -1070,25 +1096,28 @@ private struct ContentComposerEmoticonButton: View {
 
     var body: some View {
         let _ = artwork.revision
+        let image = TiebaEmoticon.cachedImage(for: entry.imageName)
         Button(action: action) {
-            Group {
-                if let image = TiebaEmoticon.cachedImage(for: entry.imageName) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .padding(6)
-                } else {
-                    Text(entry.label)
-                        .font(.caption)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                        .padding(4)
+            // The label keeps its intrinsic width even after the artwork arrives.
+            Text(entry.label)
+                .font(.caption)
+                .fixedSize()
+                .padding(.horizontal, 4)
+                .frame(minWidth: size, minHeight: size)
+                .foregroundStyle(image == nil ? Color.primary : Color.clear)
+                .overlay {
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .padding(6)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 }
-            }
-            .frame(width: 44, height: 44)
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .contentShape(Rectangle())
+                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("插入\(entry.label)表情")

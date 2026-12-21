@@ -92,6 +92,7 @@ jobs:
             -parallel-testing-enabled NO \
             test \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testAccessibilityTextOpensThreadFromHome \
+            -only-testing:TiebaPureUITests/TiebaPureUITests/testComposerEmoticonGrowsAndInsertsAtAccessibilitySize \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testLaunchShowsHomeWithoutLoginAndRootTabs \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testHomeTabReselectWithNormalAnimations \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testHomeTabReselectFromDetailOnlyReturnsToFeed \
@@ -193,36 +194,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: TiebaPure-unsigned-ipa
-      - name: Publish a new version without replacing existing releases
+          path: build
+      - name: Test the release checks
+        run: python3 -B -m unittest discover -s scripts -p 'test_release.py'
+      - name: Generate Chinese notes and verify new or existing release
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          ipa=TiebaPure-unsigned.ipa
-          unzip -tq "$ipa"
-          version="$(python3 - <<'PY'
-          import plistlib, re, zipfile
-          with zipfile.ZipFile('TiebaPure-unsigned.ipa') as z:
-              app = 'Payload/TiebaPure.app/'
-              info = plistlib.loads(z.read(app + 'Info.plist'))
-              ext = plistlib.loads(z.read(app + 'PlugIns/TiebaPureOpenIn.appex/Info.plist'))
-              for field in ['CFBundleShortVersionString', 'CFBundleVersion']:
-                  assert info[field] == ext[field]
-              version = info['CFBundleShortVersionString']
-              assert re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', version)
-              print(version)
-          PY
-          )"
-          tag="v$version"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists"
-            exit 0
-          fi
-          sha256sum "$ipa" > SHA256SUMS.txt
-          gh release create "$tag" "$ipa" SHA256SUMS.txt --target "$GITHUB_SHA" \
-            --title "TiebaPure $version" \
-            --notes "未签名 IPA，安装前请使用自己的证书重新签名。SHA256SUMS.txt 提供文件校验值。构建提交 $GITHUB_SHA。"
+        run: python3 -B scripts/release.py publish
