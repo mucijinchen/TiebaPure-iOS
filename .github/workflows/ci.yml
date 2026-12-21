@@ -19,7 +19,8 @@ env:
 
 jobs:
   simulator-tests:
-    runs-on: macos-26
+    # Rotate standard runner pools on retry when one queue has no capacity.
+    runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 100
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -129,7 +130,7 @@ jobs:
             -test-repetition-relaunch-enabled YES
 
   device-build:
-    runs-on: macos-26
+    runs-on: ${{ github.run_attempt == '1' && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
