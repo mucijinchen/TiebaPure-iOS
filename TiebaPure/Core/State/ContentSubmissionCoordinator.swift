@@ -158,6 +158,36 @@ final class ContentSubmissionCoordinator {
         }
     }
 
+    // Register the entire batch before returning to the view. Navigation may
+    // cancel the observer, but only session invalidation cancels the writer.
+    func startFavoriteRemoval(
+        account: Account,
+        threadIDs: [Int64],
+        remove: @escaping (Int64) async throws -> Void
+    ) throws -> Task<Void, Error> {
+        guard canSubmit(accountID: account.id) else {
+            throw ContentSubmissionCoordinatorError.sessionTransition
+        }
+        let keys = threadIDs.map {
+            AccountWriteKey(session: account.sessionIdentity, target: .threadFavorite($0))
+        }
+        guard Set(keys).count == keys.count, keys.allSatisfy({ accountWrites[$0] == nil }) else {
+            throw ContentSubmissionCoordinatorError.operationInProgress
+        }
+        let id = UUID()
+        let task = Task<Void, Error> {
+            defer {
+                for key in keys { self.finishAccountWrite(id: id, for: key) }
+            }
+            for threadID in threadIDs {
+                try Task.checkCancellation()
+                try await remove(threadID)
+            }
+        }
+        for key in keys { accountWrites[key] = AccountWrite(id: id, task: task) }
+        return task
+    }
+
     /// Read screens wait for outstanding favorite writes before asking the
     /// service for an authoritative list. This closes the leave-and-reenter
     /// race without cancelling a write that may already have reached Baidu.

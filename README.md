@@ -1,8 +1,9 @@
 # TiebaPure-iOS
 
-[![iOS CI](https://github.com/infinityf4p/TiebaPure-iOS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/infinityf4p/TiebaPure-iOS/actions/workflows/ci.yml?query=branch%3Amain)
+[![iOS CI](https://github.com/mucijinchen/TiebaPure-iOS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mucijinchen/TiebaPure-iOS/actions/workflows/ci.yml?query=branch%3Amain)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/infinityf4p/TiebaPure-iOS)](https://github.com/infinityf4p/TiebaPure-iOS/releases/latest)
+
+本分支基于 [infinityf4p/TiebaPure-iOS](https://github.com/infinityf4p/TiebaPure-iOS) 维护。
 
 基于 SwiftUI 的第三方百度贴吧客户端，支持 iOS 16.4 及更高版本。
 
@@ -46,7 +47,7 @@
 
 ## 下载
 
-[Releases](https://github.com/infinityf4p/TiebaPure-iOS/releases/latest) 提供已发布版本的 **未签名** IPA，安装前需要使用自己的证书重新签名。
+登录 GitHub，在 [本仓库的构建记录](https://github.com/mucijinchen/TiebaPure-iOS/actions) 中打开成功打包的 main 构建，从 Artifacts 下载并解压 **未签名** IPA，安装前需要使用自己的证书重新签名。
 
 ## 构建
 

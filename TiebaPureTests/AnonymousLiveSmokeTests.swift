@@ -4,12 +4,11 @@ import XCTest
 
 /// Read-only production-network smoke coverage used only at the release gate.
 ///
-/// CI deliberately skips this test because the deterministic fixture suite is the
-/// source of truth there. Run it explicitly with `RUN_ANONYMOUS_LIVE_SMOKE=1`.
+/// CI runs this separately from fixture tests with RUN_ANONYMOUS_LIVE_SMOKE=1.
 final class AnonymousLiveSmokeTests: XCTestCase {
     func testAnonymousDescendingRepliesStartFromLatestPage() async throws {
         guard ProcessInfo.processInfo.environment["RUN_ANONYMOUS_LIVE_SMOKE"] == "1" else {
-            throw XCTSkip("发布前按需运行；日常与 CI 测试不访问贴吧线上服务。")
+            throw XCTSkip("仅在显式启用匿名只读测试时访问线上服务。")
         }
 
         let session = SecureRemoteURLSession.make(
@@ -68,7 +67,7 @@ final class AnonymousLiveSmokeTests: XCTestCase {
 
     func testAnonymousHomeForumSearchThreadAndMediaJourney() async throws {
         guard ProcessInfo.processInfo.environment["RUN_ANONYMOUS_LIVE_SMOKE"] == "1" else {
-            throw XCTSkip("发布前按需运行；日常与 CI 测试不访问贴吧线上服务。")
+            throw XCTSkip("仅在显式启用匿名只读测试时访问线上服务。")
         }
 
         let apiSession = SecureRemoteURLSession.make(
