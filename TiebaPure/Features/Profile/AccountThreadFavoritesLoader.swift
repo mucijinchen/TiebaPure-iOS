@@ -54,6 +54,11 @@ final class AccountThreadFavoritesLoader: ObservableObject {
         errorMessage = nil
     }
 
+    nonisolated static func uniquePage(_ incoming: [AccountThreadFavorite], after previous: [AccountThreadFavorite]) -> [AccountThreadFavorite] {
+        var seen = Set(previous.map(\.threadID))
+        return incoming.filter { seen.insert($0.threadID).inserted }
+    }
+
     private func loadMore(
         account: Account?,
         api: any TiebaAPIService,
@@ -74,12 +79,10 @@ final class AccountThreadFavoritesLoader: ObservableObject {
             guard requestGeneration == generation,
                   requestedSession == account.sessionIdentity else { return }
             if requestedPage == 1 {
-                favorites = page.favorites
+                favorites = Self.uniquePage(page.favorites, after: [])
             } else {
-                let knownIDs = Set(favorites.map(\.threadID))
-                favorites.append(
-                    contentsOf: page.favorites.filter { knownIDs.contains($0.threadID) == false }
-                )
+                let additions = Self.uniquePage(page.favorites, after: favorites)
+                favorites.append(contentsOf: additions)
             }
             hasMore = page.hasMore && page.favorites.isEmpty == false
             nextPage = requestedPage + 1

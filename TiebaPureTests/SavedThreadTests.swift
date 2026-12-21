@@ -343,12 +343,13 @@ final class SavedThreadTests: XCTestCase {
         )
         older.mediaAssets = [olderAsset]
 
-        try await store.importBackupWithoutBlocking(
+        let importedCount = try await store.importBackupWithoutBlocking(
             snapshots: [older],
             mediaFiles: [older.id: [olderAsset.fileName: olderData]],
             replacingExisting: false
         )
 
+        XCTAssertEqual(importedCount, 0)
         XCTAssertEqual(store.entries.first?.thread.title, "本机较新版本")
         XCTAssertEqual(store.entries.first?.effectiveMediaAssets, [currentAsset])
         XCTAssertEqual(
@@ -420,6 +421,21 @@ final class SavedThreadTests: XCTestCase {
         let persisted = SavedThreadStore(baseDirectoryURL: directory).entries
         XCTAssertEqual(Set(persisted.map(\.id)), Set(full.map(\.id)))
         XCTAssertEqual(persisted.first { $0.id == update.id }?.thread.title, update.thread.title)
+    }
+
+    func testEmptyReplacementCannotEraseLocalThreads() async throws {
+        let directory = try makeTemporaryDirectory()
+        let store = SavedThreadStore(baseDirectoryURL: directory)
+        let original = try await capturedSnapshot()
+        try store.save(original)
+        XCTAssertThrowsError(try store.importBackup(snapshots: [], mediaFiles: [:], replacingExisting: true))
+        do {
+            try await store.importBackupWithoutBlocking(snapshots: [], mediaFiles: [:], replacingExisting: true)
+            XCTFail("Empty replacement should fail")
+        } catch {
+            XCTAssertEqual(error as? SavedThreadError, .invalidBackup)
+        }
+        XCTAssertEqual(SavedThreadStore(baseDirectoryURL: directory).entries.map(\.id), [original.id])
     }
 
     func testOverflowMergePreservesExistingThread() async throws {

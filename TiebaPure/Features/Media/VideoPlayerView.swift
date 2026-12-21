@@ -202,7 +202,7 @@ struct VideoPlayerView: View {
         .overlay(alignment: .bottomLeading) {
             if let durationText {
                 Text(durationText)
-                    .font(.caption2.monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)

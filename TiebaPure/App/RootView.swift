@@ -54,6 +54,10 @@ struct RootView: View {
                 await signAutomaticallyIfNeeded()
             }
         }
+        .onReceive(environment.contentSubmissionCoordinator.favoriteConfirmed) { confirmation in
+            guard confirmation.0 == account?.sessionIdentity else { return }
+            failedFavorites.remove(confirmation.1)
+        }
         .onReceive(environment.contentSubmissionCoordinator.favoriteFailures) { failure in
             guard failure.session == account?.sessionIdentity else { return }
             failedFavorites.formUnion(failure.failedIDs)

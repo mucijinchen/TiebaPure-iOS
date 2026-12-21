@@ -1079,9 +1079,9 @@ private struct ContentComposerEmoticonButton: View {
                         .padding(6)
                 } else {
                     Text(entry.label)
-                        .font(.caption2)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .font(.caption)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
                         .padding(4)
                 }
             }

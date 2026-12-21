@@ -6,6 +6,15 @@ final class AccountThreadFavoritesTests: XCTestCase {
         FixtureTiebaAPI.account
     }
 
+    func testFavoritePageDeduplicatesWithinAndAcrossPages() {
+        let first = AccountThreadFavorite(threadID: 1, forumID: 2, forumName: "吧", title: "A", authorDisplayName: "作者", replyCount: 0)
+        var second = first
+        second.threadID = 2
+        let page = [first, first, second, second]
+        XCTAssertEqual(AccountThreadFavoritesLoader.uniquePage(page, after: []), [first, second])
+        XCTAssertEqual(AccountThreadFavoritesLoader.uniquePage(page, after: [first]), [second])
+    }
+
     func testRequestFieldsCarryCredentialsAndPaging() throws {
         let fields = try AccountThreadFavoritesPolicy.fields(account: account, page: 3)
 

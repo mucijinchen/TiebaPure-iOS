@@ -15,7 +15,7 @@ struct CapsuleLabel: View {
         HStack(spacing: TiebaPureTheme.Spacing.xxs) {
             if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.caption.weight(.medium))
                     .accessibilityHidden(true)
             }
 

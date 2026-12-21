@@ -152,6 +152,14 @@ private extension VerticalAlignment {
 }
 
 struct UserHeaderView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var stacksIdentity: Bool { typeSize >= .xxLarge }
+    private var identityLayout: AnyLayout {
+        stacksIdentity
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: TiebaPureTheme.Spacing.xs))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: TiebaPureTheme.Spacing.xs))
+    }
+
     let author: UserSummary
     let floor: Int?
     let isThreadAuthor: Bool
@@ -236,13 +244,12 @@ struct UserHeaderView: View {
     private var userIdentity: some View {
         let content = HStack(alignment: .userNameCenter, spacing: TiebaPureTheme.Spacing.sm) {
             avatar
-            HStack(alignment: .center, spacing: TiebaPureTheme.Spacing.xs) {
+            identityLayout {
                 Text(author.displayNameResolved)
                     .font((isMainPost ? Font.callout : Font.subheadline).weight(.semibold))
                     .foregroundStyle(nameTone.foregroundColor)
-                    .lineLimit(1)
+                    .lineLimit(stacksIdentity ? 2 : 1)
                     .truncationMode(.tail)
-                    .minimumScaleFactor(0.85)
                     .layoutPriority(0)
                     .accessibilityIdentifier(
                         isMainPost ? "thread-main-user-name" : "thread-user-name-\(author.id)"
@@ -254,7 +261,7 @@ struct UserHeaderView: View {
                     floor: floor,
                     showsFloorBadge: showsFloorBadge
                 )
-                .fixedSize(horizontal: true, vertical: false)
+                .fixedSize(horizontal: !stacksIdentity, vertical: true)
                 .layoutPriority(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -463,16 +470,18 @@ struct ThreadPostMetadataView: View {
 }
 
 struct UserBadgesView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let author: UserSummary
     let isThreadAuthor: Bool
     var floor: Int?
     var showsFloorBadge = false
 
     var body: some View {
-        HStack(spacing: TiebaPureTheme.Spacing.xxs) {
-            badges
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: TiebaPureTheme.Spacing.xxs) { badges }
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: TiebaPureTheme.Spacing.xxs) { badges }
         }
-        .dynamicTypeSize(.xSmall ... .xxxLarge)
     }
 
     @ViewBuilder
@@ -483,10 +492,10 @@ struct UserBadgesView: View {
                 levelName: author.levelName
             )
             Text(levelText)
-                .font(.caption2.weight(.semibold))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(.primary)
-                .lineLimit(UserLevelBadgeLayout.maximumLineCount)
-                .fixedSize(horizontal: true, vertical: false)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : UserLevelBadgeLayout.maximumLineCount)
+                .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
@@ -500,7 +509,7 @@ struct UserBadgesView: View {
 
         if showsFloorBadge, let floor, floor > 0 {
             Text("\(floor)楼")
-                .font(.caption2.weight(.semibold))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
@@ -533,7 +542,7 @@ struct ThreadAuthorBadge: View {
 
     var body: some View {
         Text("楼主")
-            .font(.caption2.weight(.bold))
+            .font(.caption.weight(.bold))
             .foregroundStyle(.primary)
             .lineLimit(1)
             .padding(.horizontal, 5)
