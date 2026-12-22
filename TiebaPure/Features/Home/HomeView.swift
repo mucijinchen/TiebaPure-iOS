@@ -339,7 +339,7 @@ struct HomeView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, TiebaPureTheme.Spacing.lg)
         } else {
-            LazyVStack(spacing: TiebaPureTheme.Spacing.sm, pinnedViews: []) {
+            feedStack {
                 ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
                     ForumThreadRow(
                         thread: thread,
@@ -402,12 +402,12 @@ struct HomeView: View {
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("thread-row")
+                }
 
-                    if index == threads.count - 1, isLoading, didLoad {
-                        ProgressView()
-                            .padding(TiebaPureTheme.Spacing.md)
-                            .accessibilityLabel("正在加载更多帖子")
-                    }
+                if isLoading, didLoad {
+                    ProgressView()
+                        .padding(TiebaPureTheme.Spacing.md)
+                        .accessibilityLabel("正在加载更多帖子")
                 }
 
                 if let errorMessage {
@@ -440,6 +440,18 @@ struct HomeView: View {
             .padding(.horizontal, TiebaPureTheme.Spacing.sm)
             .padding(.vertical, TiebaPureTheme.Spacing.sm)
             .readableWidth()
+        }
+    }
+
+    // A feed within the prefetch window already requests its next page on
+    // first appearance. Lay it out once so scrolling past mixed-height media
+    // does not re-estimate the content height during a refresh on iOS 26.
+    @ViewBuilder
+    private func feedStack<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if threads.count <= 5 {
+            VStack(spacing: TiebaPureTheme.Spacing.sm, content: content)
+        } else {
+            LazyVStack(spacing: TiebaPureTheme.Spacing.sm, content: content)
         }
     }
 
