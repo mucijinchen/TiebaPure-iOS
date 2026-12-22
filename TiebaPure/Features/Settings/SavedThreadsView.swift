@@ -432,6 +432,21 @@ struct SavedThreadDetailView: View {
     @State private var selectedPost: SavedThreadPost?
 
     var body: some View {
+        Group {
+            if snapshot.isMainPostBlocked {
+                ReaderStateView.empty(
+                    title: "帖子已被本机屏蔽",
+                    message: "主楼命中了当前的用户或关键词屏蔽规则。"
+                )
+            } else {
+                savedContent
+            }
+        }
+        .onChange(of: blocklistStore.entries) { _ in selectedPost = nil }
+        .fullScreenInteractiveNavigationPop()
+    }
+
+    private var savedContent: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 Label(savedStatusText, systemImage: "internaldrive")
@@ -484,7 +499,6 @@ struct SavedThreadDetailView: View {
                 .accessibilityLabel("分享帖子")
             }
         }
-        .onChange(of: blocklistStore.entries) { _ in selectedPost = nil }
         .sheet(item: $selectedPost) { savedPost in
             SavedSubpostsView(
                 post: savedPost.post,
@@ -492,7 +506,6 @@ struct SavedThreadDetailView: View {
                 threadAuthorID: snapshot.thread.author.id
             )
         }
-        .fullScreenInteractiveNavigationPop()
     }
 
     private var threadURL: URL {

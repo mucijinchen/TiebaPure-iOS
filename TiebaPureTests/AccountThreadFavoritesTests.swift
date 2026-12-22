@@ -13,6 +13,8 @@ final class AccountThreadFavoritesTests: XCTestCase {
         }
         let mixed = try decode(#"[{"tid":123},null,7,{"tid":456}]"#, more: 1, page: 2)
         XCTAssertEqual(mixed.favorites.map(\.threadID), [123, 456])
+        let fallback = try decode(#"[{"tid":-1,"id":123}]"#, more: 0, page: 4)
+        XCTAssertEqual(fallback.favorites.map(\.threadID), [123])
         XCTAssertThrowsError(try decode("[null]", more: 0, page: 1))
         XCTAssertTrue(try decode("[]", more: 0, page: 1).favorites.isEmpty)
         let result = try await AccountThreadFavoritesLoader.usablePage(startingAt: 1) { number in
@@ -27,8 +29,22 @@ final class AccountThreadFavoritesTests: XCTestCase {
                 return try decode("[null]", more: 1, page: number)
             }
             XCTFail("连续坏页不能清空列表")
-        } catch {
+        } catch let limit as AccountThreadFavoritesLoader.PageLimit {
             XCTAssertEqual(attempts, 3)
+            XCTAssertEqual(limit.resumeAt, 4)
+            let recovered = try await AccountThreadFavoritesLoader.usablePage(startingAt: limit.resumeAt) { page in
+                XCTAssertEqual(page, 4)
+                return fallback
+            }
+            XCTAssertEqual(recovered, fallback)
+        }
+        do {
+            _ = try await AccountThreadFavoritesLoader.usablePage(startingAt: 4) { _ in
+                throw URLError(.timedOut)
+            }
+            XCTFail("网络错误不能自动跳页")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .timedOut)
         }
     }
 

@@ -9,6 +9,11 @@ final class AccountThreadFavoritesLoader: ObservableObject {
     @Published private(set) var didLoad = false
     @Published private(set) var errorMessage: String?
 
+    struct PageLimit: Error {
+        let resumeAt: Int
+    }
+
+    @Published private(set) var continuationPage: Int?
     private var nextPage = 1
     private var hasMore = true
     private var generation = 0
@@ -34,6 +39,7 @@ final class AccountThreadFavoritesLoader: ObservableObject {
     func cancel() {
         loadTask?.cancel()
         loadTask = nil
+        continuationPage = nil
         generation += 1
         isLoading = false
     }
@@ -68,9 +74,15 @@ final class AccountThreadFavoritesLoader: ObservableObject {
             try Task.checkCancellation()
             let page = try await fetch(number)
             if !page.favorites.isEmpty || (!page.hasMore && number == first) { return page }
-            if !page.hasMore { break }
+            if !page.hasMore { throw URLError(.cannotParseResponse) }
         }
-        throw URLError(.cannotParseResponse)
+        throw PageLimit(resumeAt: first + 3)
+    }
+
+    func continueAfterUnreadablePages(account: Account?, api: any TiebaAPIService) async {
+        guard let account, !isLoading, let continuationPage else { return }
+        nextPage = continuationPage
+        await loadMore(account: account, api: api)
     }
 
     private func loadMore(
@@ -81,6 +93,7 @@ final class AccountThreadFavoritesLoader: ObservableObject {
         guard let account, isLoading == false, hasMore else { return }
         let requestedSession = account.sessionIdentity
         let requestedPage = nextPage
+        continuationPage = nil
         isLoading = true
         errorMessage = nil
 
@@ -102,6 +115,10 @@ final class AccountThreadFavoritesLoader: ObservableObject {
             }
             hasMore = page.hasMore && page.favorites.isEmpty == false
             nextPage = page.currentPage + 1
+        } catch let limit as PageLimit {
+            guard requestGeneration == generation else { return }
+            continuationPage = limit.resumeAt
+            errorMessage = "连续多页收藏无法读取，可重试或跳过这些页。"
         } catch is CancellationError {
             guard requestGeneration == generation else { return }
             loadTask = nil

@@ -245,6 +245,28 @@ final class ForumSignTests: XCTestCase {
     }
 
     @MainActor
+    func testSignDeduplicatesIDsAndRemembersMissingIDsByLiteralName() throws {
+        let a = FixtureTiebaAPI.forum
+        var b = a
+        b.id = 0
+        b.name = "网吧"
+        var other = b
+        other.name = "网"
+        let settings = ForumSignSettingsStore(defaults: try makeScratchDefaults())
+        let forums = [a, a, b, b, other]
+        let first = ForumSignCoordinator.pendingForums(forums, completed: [], names: [])
+        XCTAssertEqual(first, [a, b, other])
+        settings.rememberAttempt(account.id, day: settings.today, completed: [a.id], names: ["网吧"])
+        let retry = ForumSignCoordinator.pendingForums(
+            forums, completed: settings.completedForums(account.id), names: settings.completedNames(account.id)
+        )
+        XCTAssertEqual(retry, [other])
+        XCTAssertTrue(settings.completedNames("other").isEmpty)
+        settings.clearRunHistory(accountID: account.id)
+        XCTAssertTrue(settings.completedNames(account.id).isEmpty)
+    }
+
+    @MainActor
     func testAutomaticRetrySkipsSuccessfulForumsAndResetsNextDay() async throws {
         let defaults = try makeScratchDefaults()
         var date = Date(timeIntervalSince1970: 1_800_000_000)

@@ -236,7 +236,7 @@ final class BlocklistStore: ObservableObject {
     }
 
     func addForum(named name: String) {
-        add(BlocklistEntry(kind: .forum, value: name, userID: nil))
+        addForum(id: nil, named: name)
     }
 
     func addForum(id: Int64?, named name: String?) {

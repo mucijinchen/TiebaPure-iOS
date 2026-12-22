@@ -3,6 +3,23 @@ import XCTest
 
 @MainActor
 final class SavedThreadTests: XCTestCase {
+    func testOfflineMainPostBlockIsReversibleWithoutChangingSnapshot() async throws {
+        var snapshot = try await capturedSnapshot()
+        let original = TiebaContentFilter.blocklist
+        defer { TiebaContentFilter.updateBlocklist(original) }
+        snapshot.posts[0].post.author.id = 999001
+        let saved = snapshot
+        TiebaContentFilter.updateBlocklist(BlocklistSnapshot(userIDs: [999001]))
+        XCTAssertTrue(snapshot.isMainPostBlocked)
+        let text = try XCTUnwrap(snapshot.mainPost?.post.contentPreview)
+        XCTAssertFalse(text.isEmpty)
+        TiebaContentFilter.updateBlocklist(BlocklistSnapshot(keywords: [text.lowercased()]))
+        XCTAssertTrue(snapshot.isMainPostBlocked)
+        TiebaContentFilter.updateBlocklist(BlocklistSnapshot())
+        XCTAssertFalse(snapshot.isMainPostBlocked)
+        XCTAssertEqual(snapshot, saved)
+    }
+
     func testSavedRepliesRespectCurrentRulesAndKeepFirstFloor() async throws {
         let snapshot = try await capturedSnapshot()
         let original = TiebaContentFilter.blocklist

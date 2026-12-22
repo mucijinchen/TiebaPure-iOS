@@ -10,6 +10,32 @@ enum ComposerClosePolicy {
     }
 }
 
+enum ComposerPhotoImport {
+    @MainActor
+    static func prepare<Item, Image>(
+        _ items: [Item],
+        decode: (Item) async throws -> Image,
+        progress: (Int) -> Void
+    ) async throws -> ([Image], String?) {
+        var images: [Image] = []
+        var message: String?
+        for (index, item) in items.enumerated() {
+            try Task.checkCancellation()
+            do {
+                let image = try await decode(item)
+                images.append(image)
+            } catch {
+                // A provider can cancel a single selection while the editor stays open.
+                try Task.checkCancellation()
+                message = message ?? (error is CancellationError ? "部分图片已取消导入，请重新选择。" : error.localizedDescription)
+            }
+            try Task.checkCancellation()
+            progress(index + 1)
+        }
+        return (images, message)
+    }
+}
+
 struct ContentComposerView: View {
     let target: ContentSubmissionTarget
 
@@ -23,6 +49,7 @@ struct ContentComposerView: View {
     @State private var attachments: [ContentSubmissionImage]
     @State private var savedSnapshot: ContentComposerSnapshot
     @State private var photoSelection: [PhotosPickerItem] = []
+    @State private var photoImportID: UUID?
     @State private var photoLoadingTask: Task<Void, Never>?
     @State private var photoLoadProgress: (completed: Int, total: Int)?
     @State private var attachmentErrorMessage: String?
@@ -154,6 +181,9 @@ struct ContentComposerView: View {
         }
         .onDisappear {
             photoLoadingTask?.cancel()
+            photoImportID = nil
+            photoLoadProgress = nil
+            photoLoadingTask = nil
         }
     }
 
@@ -615,38 +645,36 @@ struct ContentComposerView: View {
         guard items.isEmpty == false else { return }
 
         attachmentErrorMessage = nil
+        let importID = UUID()
+        photoImportID = importID
         photoLoadProgress = (0, items.count)
         photoLoadingTask = Task {
-            var prepared: [ContentSubmissionImage] = []
-            var firstErrorMessage: String?
-
-            for (index, item) in items.enumerated() {
-                guard Task.isCancelled == false else { return }
-                do {
-                    guard let data = try await item.loadTransferable(type: Data.self) else {
-                        throw ContentSubmissionValidationError.invalidImage
-                    }
-                    let image = try await Task.detached(priority: .userInitiated) {
-                        try ContentComposerImageDecoder.decode(data)
-                    }.value
-                    prepared.append(image)
-                } catch is CancellationError {
-                    return
-                } catch {
-                    firstErrorMessage = firstErrorMessage ?? error.localizedDescription
+            defer {
+                if photoImportID == importID {
+                    photoImportID = nil
+                    photoLoadProgress = nil
+                    photoLoadingTask = nil
                 }
-                photoLoadProgress = (index + 1, items.count)
             }
-
-            guard Task.isCancelled == false else { return }
+            let result = try? await ComposerPhotoImport.prepare(items) { item in
+                guard let data = try await item.loadTransferable(type: Data.self) else {
+                    throw ContentSubmissionValidationError.invalidImage
+                }
+                try Task.checkCancellation()
+                return try await Task.detached(priority: .userInitiated) {
+                    try ContentComposerImageDecoder.decode(data)
+                }.value
+            } progress: { completed in
+                if photoImportID == importID { photoLoadProgress = (completed, items.count) }
+            }
+            guard let (prepared, firstErrorMessage) = result,
+                  !Task.isCancelled, photoImportID == importID else { return }
             let available = ContentComposerPolicy.remainingImageSlots(
                 currentCount: attachments.count,
                 kind: target.kind
             )
             attachments.append(contentsOf: prepared.prefix(available))
             attachmentErrorMessage = firstErrorMessage
-            photoLoadProgress = nil
-            photoLoadingTask = nil
             if submissionState.didSucceed == false {
                 submissionState = .idle
             }

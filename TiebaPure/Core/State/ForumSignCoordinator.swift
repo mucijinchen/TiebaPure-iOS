@@ -41,6 +41,21 @@ final class ForumSignCoordinator: ObservableObject {
         self.requestSpacing = requestSpacing
     }
 
+    nonisolated static func pendingForums(
+        _ forums: [Forum], completed: Set<Int64>, names: Set<String>
+    ) -> [Forum] {
+        // Prefer the row with a stable ID when both forms appear in one response.
+        let identified = Set(forums.filter { $0.id > 0 }.map { TiebaForumName.literal($0.name) })
+        var seenIDs = completed
+        var seenNames = names.union(identified)
+        return forums.filter { forum in
+            let name = TiebaForumName.literal(forum.name)
+            if name.isEmpty { return true } // Let validation report malformed entries.
+            if forum.id > 0 { return seenIDs.insert(forum.id).inserted }
+            return seenNames.insert(name).inserted
+        }
+    }
+
     /// Signs every followed forum. Concurrent invocations from the same login
     /// session join its run instead of doubling the write traffic. A replacement
     /// login never joins the old session's task, even when both accounts share a
@@ -62,15 +77,16 @@ final class ForumSignCoordinator: ObservableObject {
             var summary = ForumSignRunSummary.empty
             let day = settings.today
             var completed = automatic ? settings.completedForums(account.id) : Set<Int64>()
+            var completedNames = automatic ? settings.completedNames(account.id) : Set<String>()
             defer {
                 if !Task.isCancelled {
-                    settings.rememberAttempt(account.id, day: day, completed: completed)
+                    settings.rememberAttempt(account.id, day: day, completed: completed, names: completedNames)
                 }
             }
             do {
                 let forums = try await api.followedForums(account: account)
                 try Task.checkCancellation()
-                let pending = forums.filter { !completed.contains($0.id) }
+                let pending = Self.pendingForums(forums, completed: completed, names: completedNames)
                 for (index, forum) in pending.enumerated() {
                     if index > 0 {
                         try await Task.sleep(for: requestSpacing)
@@ -80,6 +96,8 @@ final class ForumSignCoordinator: ObservableObject {
                         let result = try await api.signForum(account: account, forum: forum)
                         try Task.checkCancellation()
                         if forum.id > 0 { completed.insert(forum.id) }
+                        let name = TiebaForumName.literal(forum.name)
+                        if !name.isEmpty { completedNames.insert(name) }
                         if result.wasAlreadySigned {
                             summary.alreadySignedCount += 1
                         } else {

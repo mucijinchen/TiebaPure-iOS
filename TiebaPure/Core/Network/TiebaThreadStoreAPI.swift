@@ -134,7 +134,7 @@ struct ThreadStoreListResponseDTO: Decodable {
             // The payload carries the same thread under both keys; either one
             // alone is enough to open it.
             let tid = container.storeFlexibleInt64(forKey: .tid)
-            threadID = tid != 0 ? tid : container.storeFlexibleInt64(forKey: .id)
+            threadID = tid > 0 ? tid : container.storeFlexibleInt64(forKey: .id)
             forumID = container.storeFlexibleInt64(forKey: .forumID)
             forumName = container.storeStringIfPresent(forKey: .forumName) ?? ""
             title = container.storeStringIfPresent(forKey: .title) ?? ""

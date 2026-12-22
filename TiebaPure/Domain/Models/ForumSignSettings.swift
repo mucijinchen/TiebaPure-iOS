@@ -44,6 +44,7 @@ final class ForumSignSettingsStore: ObservableObject {
     private struct Progress: Codable {
         var day: String
         var ids: Set<Int64>
+        var names: Set<String>?
         var attemptedAt: Date
     }
 
@@ -64,9 +65,14 @@ final class ForumSignSettingsStore: ObservableObject {
 
     func completedForums(_ id: String) -> Set<Int64> { progress(id)?.ids ?? [] }
 
-    func rememberAttempt(_ id: String, day: String, completed: Set<Int64>) {
+    func completedNames(_ id: String) -> Set<String> { progress(id)?.names ?? [] }
+
+    func rememberAttempt(_ id: String, day: String, completed: Set<Int64>, names: Set<String>) {
         guard day == today, !id.isEmpty else { return }
-        let value = Progress(day: day, ids: completedForums(id).union(completed), attemptedAt: now())
+        let value = Progress(
+            day: day, ids: completedForums(id).union(completed),
+            names: completedNames(id).union(names), attemptedAt: now()
+        )
         defaults.set(try? JSONEncoder().encode(value), forKey: lastRunDayKey(accountID: id) + ".partial")
     }
 

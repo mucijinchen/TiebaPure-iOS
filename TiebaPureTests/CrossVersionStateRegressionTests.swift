@@ -98,6 +98,42 @@ final class CrossVersionStateRegressionTests: XCTestCase,
         defaults.removePersistentDomain(forName: suiteName)
     }
 
+    func testNameOnlySortBindsToKnownIDBeforeRename() throws {
+        let store = ForumThreadSortPreferenceStore(defaults: try makeScratchDefaults())
+        var original = FixtureTiebaAPI.forum
+        var link = original
+        link.id = 0
+        store.select(.publishTime, for: link)
+        XCTAssertEqual(store.selection(for: original), .publishTime)
+        original.name = "更名后的原名"
+        XCTAssertEqual(store.selection(for: original), .publishTime)
+        XCTAssertEqual(store.selection(for: link), .replyTime)
+    }
+
+    func testRenamedForumDropsOldSortAliasAndKeepsOtherOwners() throws {
+        let store = ForumThreadSortPreferenceStore(defaults: try makeScratchDefaults())
+        var renamed = FixtureTiebaAPI.forum
+        var oldLink = renamed
+        oldLink.id = 0
+        store.select(.publishTime, for: renamed)
+        renamed.name = "新名称"
+        XCTAssertEqual(store.selection(for: renamed), .publishTime)
+        XCTAssertEqual(store.selection(for: oldLink), .replyTime)
+        var link = renamed
+        link.id = 0
+        XCTAssertEqual(store.selection(for: link), .publishTime)
+        var other = oldLink
+        other.id = 808
+        store.select(.publishTime, for: other)
+        renamed.name = "再次改名"
+        store.select(.replyTime, for: renamed)
+        XCTAssertEqual(store.selection(for: link), .replyTime)
+        XCTAssertEqual(store.selection(for: oldLink), .publishTime)
+        renamed.name = oldLink.name
+        store.select(.replyTime, for: renamed)
+        XCTAssertEqual(store.selection(for: oldLink), .publishTime)
+    }
+
     func testForumThreadSortPreferencePersistsPerForumAndRepairsInvalidValues() throws {
         let defaults = try makeScratchDefaults()
         let key = "forum-thread-sort"

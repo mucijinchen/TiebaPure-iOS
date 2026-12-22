@@ -703,7 +703,7 @@ final class ContentFilterTests: XCTestCase {
         XCTAssertEqual(store.entries(of: .user).first?.value, "用户甲改名")
         XCTAssertTrue(snapshots.last?.userNames.contains(TiebaUserName.normalized("用户甲改名")) == true)
 
-        store.addForum(named: "  Steam吧  ")
+        store.addForum(named: "  Steam  ")
         store.addForum(named: "steam")
         XCTAssertEqual(store.entries(of: .forum).map(\.value), ["steam"])
 
@@ -712,8 +712,27 @@ final class ContentFilterTests: XCTestCase {
 
         XCTAssertEqual(snapshots.last?.keywords, Set(["第三个", "第二个"]))
         XCTAssertEqual(snapshots.last?.userIDs, Set([42]))
-        XCTAssertEqual(snapshots.last?.forumNames, Set(["steam"]))
+        XCTAssertEqual(snapshots.last?.literalForumNames, Set(["steam"]))
         defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    @MainActor
+    func testManualForumNamePreservesLiteralSuffixAcrossReload() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = BlocklistStore(defaults: defaults, key: "rules", publishSnapshot: { _ in })
+        store.addForum(named: " 网吧 ")
+        store.addForum(named: "贴吧吧")
+        store.reload()
+        let list = BlocklistSnapshot(entries: store.entries)
+        XCTAssertTrue(list.blocksForum(id: 101, names: ["网吧"]))
+        XCTAssertFalse(list.blocksForum(id: 202, names: ["网"]))
+        XCTAssertTrue(list.blocksForum(named: "贴吧吧"))
+        XCTAssertFalse(list.blocksForum(named: "贴吧"))
+        store.clear(kind: .forum)
+        store.addForum(named: "网")
+        XCTAssertFalse(BlocklistSnapshot(entries: store.entries).blocksForum(named: "网吧"))
     }
 
     @MainActor

@@ -33,7 +33,7 @@ struct BlocklistSettingsView: View {
             blockSection(
                 kind: .forum,
                 header: "吧",
-                footer: "填写吧名，无需带“吧”字后缀。",
+                footer: "按原名精确匹配。名称本身含“吧”字时请保留，例如“网吧”。",
                 prompt: "添加吧名",
                 emptyText: "暂无屏蔽的吧",
                 input: $forumInput,

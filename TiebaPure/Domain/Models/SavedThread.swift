@@ -39,6 +39,11 @@ struct SavedThreadSnapshot: Identifiable, Equatable, Codable, Sendable {
 
     var id: Int64 { thread.id }
     var mainPost: SavedThreadPost? { posts.first { $0.post.floor == 1 } }
+    var isMainPostBlocked: Bool {
+        guard let mainPost else { return false }
+        return !TiebaContentFilter.shouldKeep(post: mainPost.post)
+    }
+
     var replyCount: Int { posts.reduce(0) { $0 + ($1.post.floor == 1 ? 0 : 1) } }
     var subpostCount: Int { posts.reduce(0) { $0 + $1.subposts.count } }
     var effectiveMediaMode: SavedThreadMediaMode { mediaMode ?? .textOnly }

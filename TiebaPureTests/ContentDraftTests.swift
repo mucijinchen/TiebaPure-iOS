@@ -149,6 +149,18 @@ final class ContentDraftTests: XCTestCase {
     }
 
     @MainActor
+    func testCancelledPhotoProviderKeepsOtherPhotosAndFinishes() async throws {
+        var progress = [Int]()
+        let (images, message) = try await ComposerPhotoImport.prepare([1, 2, 3]) { item in
+            if item == 2 { throw CancellationError() }
+            return item
+        } progress: { progress.append($0) }
+        XCTAssertEqual(images, [1, 3])
+        XCTAssertNotNil(message)
+        XCTAssertEqual(progress, [1, 2, 3])
+    }
+
+    @MainActor
     func testCloseOffersDraftSaveOnlyAfterImageImportFinishes() {
         XCTAssertFalse(ComposerClosePolicy.canSave(isBusy: false, importingPhotos: true))
         XCTAssertFalse(ComposerClosePolicy.canSave(isBusy: true, importingPhotos: false))

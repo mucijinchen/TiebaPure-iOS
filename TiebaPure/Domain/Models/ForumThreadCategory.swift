@@ -127,6 +127,14 @@ struct ForumThreadSortPreferenceStore {
             persist(preferences)
             return .replyTime
         }
+        // Bind legacy name-only preferences once a stable ID is available.
+        if forum.id > 0, let name, owner == nil {
+            Self.removeAliases(of: forumKey, from: &preferences)
+            preferences[forumKey] = rawValue
+            preferences[name] = rawValue
+            preferences["owner:" + name] = forumKey
+            persist(preferences)
+        }
         return category
     }
 
@@ -140,14 +148,26 @@ struct ForumThreadSortPreferenceStore {
         if let name = Self.nameKey(for: forum) {
             let alias = "owner:" + name
             if forum.id > 0 {
-                preferences[alias] = value == nil ? nil : forumKey
+                Self.removeAliases(of: forumKey, from: &preferences)
+                // A reset for an older ID must not erase a newer owner's alias.
+                if value != nil || preferences[alias] == nil {
+                    preferences[alias] = value == nil ? nil : forumKey
+                    preferences[name] = value
+                }
             } else if let owner = preferences[alias], owner.hasPrefix("id:") {
                 preferences[owner] = value
-                if value == nil { preferences.removeValue(forKey: alias) }
+                if value == nil { Self.removeAliases(of: owner, from: &preferences) }
             }
-            preferences[name] = value
         }
         persist(preferences)
+    }
+
+    private static func removeAliases(of id: String, from preferences: inout [String: String]) {
+        let aliases = preferences.keys.filter { $0.hasPrefix("owner:name:") && preferences[$0] == id }
+        for alias in aliases {
+            preferences.removeValue(forKey: alias)
+            preferences.removeValue(forKey: String(alias.dropFirst("owner:".count)))
+        }
     }
 
     func reset() {

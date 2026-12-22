@@ -218,8 +218,11 @@ struct ThreadFavoritesView: View {
             ReaderStateView.loading("正在加载帖子收藏")
         } else if let errorMessage = loader.errorMessage, loader.favorites.isEmpty {
             ReaderStateScrollView(refresh: { await reload() }) {
-                ReaderStateView.error(message: errorMessage) {
-                    Task { await reload() }
+                VStack {
+                    ReaderStateView.error(message: errorMessage) {
+                        Task { await loadMore() }
+                    }
+                    continuationButton
                 }
             }
         } else if visibleFavorites.isEmpty, loader.canLoadMore == false {
@@ -268,7 +271,10 @@ struct ThreadFavoritesView: View {
                         currentIndex: index,
                         totalCount: visibleFavorites.count
                     ) else { return }
-                    Task { await loadMore() }
+                    Task {
+                        guard loader.errorMessage == nil else { return }
+                        await loadMore()
+                    }
                 }
             }
             .onDelete(perform: removeFavorites)
@@ -298,6 +304,20 @@ struct ThreadFavoritesView: View {
     }
 
     @ViewBuilder
+    private var continuationButton: some View {
+        if let page = loader.continuationPage {
+            Button("跳过异常页，从第\(page)页继续") {
+                Task {
+                    guard pendingRemoteRemovalThreadIDs.isEmpty else { return }
+                    await loader.continueAfterUnreadablePages(account: account, api: environment.api)
+                }
+            }
+            .buttonStyle(.bordered)
+            .minTouchTarget()
+        }
+    }
+
+    @ViewBuilder
     private var listFooter: some View {
         if loader.isLoading, loader.didLoad {
             ProgressView()
@@ -307,6 +327,7 @@ struct ThreadFavoritesView: View {
             InlineLoadErrorView(message: errorMessage) {
                 Task { await loadMore() }
             }
+            continuationButton
         } else if loader.canLoadMore {
             // Search and the progress filter only see what is already loaded,
             // so the list keeps a way to pull the next page even when the
