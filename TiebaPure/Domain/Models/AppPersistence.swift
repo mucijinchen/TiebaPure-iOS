@@ -337,6 +337,8 @@ final class BrowsingHistoryRecord {
     var title: String
     var authorDisplayName: String
     var forumDisplayName: String?
+    var forumName: String?
+    var authorID: Int64?
     var visitedAt: Date
     var sortIndex: Int
 
@@ -346,6 +348,8 @@ final class BrowsingHistoryRecord {
         self.title = entry.title
         self.authorDisplayName = entry.authorDisplayName
         self.forumDisplayName = entry.forumDisplayName
+        self.forumName = entry.forumName
+        self.authorID = entry.authorID
         self.visitedAt = entry.visitedAt
         self.sortIndex = sortIndex
     }
@@ -357,6 +361,8 @@ final class BrowsingHistoryRecord {
             title: title,
             authorDisplayName: authorDisplayName,
             forumDisplayName: forumDisplayName,
+            forumName: forumName,
+            authorID: authorID,
             visitedAt: visitedAt
         )
     }

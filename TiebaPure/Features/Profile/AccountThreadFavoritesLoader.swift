@@ -15,15 +15,17 @@ final class AccountThreadFavoritesLoader: ObservableObject {
 
     @Published private(set) var continuationPage: Int?
     private var nextPage = 1
+    private var replacingOnSuccess = true
     private var hasMore = true
     private var generation = 0
     private var loadTask: Task<AccountThreadFavoritesPage, Error>?
 
     var canLoadMore: Bool { hasMore }
 
-    func reload(account: Account?, api: any TiebaAPIService) async {
+    func reload(account: Account?, api: any AccountThreadFavoritesProviding) async {
         cancel()
         nextPage = 1
+        replacingOnSuccess = true
         hasMore = true
         errorMessage = nil
         if favorites.isEmpty {
@@ -32,7 +34,7 @@ final class AccountThreadFavoritesLoader: ObservableObject {
         await loadMore(account: account, api: api, generation: generation)
     }
 
-    func loadMore(account: Account?, api: any TiebaAPIService) async {
+    func loadMore(account: Account?, api: any AccountThreadFavoritesProviding) async {
         await loadMore(account: account, api: api, generation: generation)
     }
 
@@ -55,6 +57,7 @@ final class AccountThreadFavoritesLoader: ObservableObject {
         cancel()
         favorites = []
         nextPage = 1
+        replacingOnSuccess = true
         hasMore = true
         didLoad = false
         errorMessage = nil
@@ -79,7 +82,7 @@ final class AccountThreadFavoritesLoader: ObservableObject {
         throw PageLimit(resumeAt: first + 3)
     }
 
-    func continueAfterUnreadablePages(account: Account?, api: any TiebaAPIService) async {
+    func continueAfterUnreadablePages(account: Account?, api: any AccountThreadFavoritesProviding) async {
         guard let account, !isLoading, let continuationPage else { return }
         nextPage = continuationPage
         await loadMore(account: account, api: api)
@@ -87,7 +90,7 @@ final class AccountThreadFavoritesLoader: ObservableObject {
 
     private func loadMore(
         account: Account?,
-        api: any TiebaAPIService,
+        api: any AccountThreadFavoritesProviding,
         generation requestGeneration: Int
     ) async {
         guard let account, isLoading == false, hasMore else { return }
@@ -107,8 +110,13 @@ final class AccountThreadFavoritesLoader: ObservableObject {
             let page = try await task.value
             guard requestGeneration == generation,
                   requestedSession == account.sessionIdentity else { return }
-            if requestedPage == 1 {
+            if replacingOnSuccess {
+                // An empty final page after a manual skip cannot confirm an empty collection.
+                guard requestedPage == 1 || !page.favorites.isEmpty else {
+                    throw URLError(.cannotParseResponse)
+                }
                 favorites = Self.uniquePage(page.favorites, after: [])
+                replacingOnSuccess = false
             } else {
                 let additions = Self.uniquePage(page.favorites, after: favorites)
                 favorites.append(contentsOf: additions)

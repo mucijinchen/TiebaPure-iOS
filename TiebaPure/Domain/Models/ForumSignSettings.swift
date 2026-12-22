@@ -45,6 +45,7 @@ final class ForumSignSettingsStore: ObservableObject {
         var day: String
         var ids: Set<Int64>
         var names: Set<String>?
+        var unresolvedNames: Set<String>?
         var attemptedAt: Date
     }
 
@@ -67,11 +68,18 @@ final class ForumSignSettingsStore: ObservableObject {
 
     func completedNames(_ id: String) -> Set<String> { progress(id)?.names ?? [] }
 
-    func rememberAttempt(_ id: String, day: String, completed: Set<Int64>, names: Set<String>) {
+    func unresolvedNames(_ id: String) -> Set<String> { progress(id)?.unresolvedNames ?? [] }
+
+    func rememberAttempt(
+        _ id: String, day: String, completed: Set<Int64>, names: Set<String>,
+        unresolved: Set<String> = [], resolved: Set<String> = []
+    ) {
         guard day == today, !id.isEmpty else { return }
         let value = Progress(
             day: day, ids: completedForums(id).union(completed),
-            names: completedNames(id).union(names), attemptedAt: now()
+            names: completedNames(id).union(names),
+            unresolvedNames: unresolvedNames(id).union(unresolved).subtracting(resolved),
+            attemptedAt: now()
         )
         defaults.set(try? JSONEncoder().encode(value), forKey: lastRunDayKey(accountID: id) + ".partial")
     }

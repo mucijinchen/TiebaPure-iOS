@@ -334,12 +334,27 @@ final class SavedThreadMediaStore: @unchecked Sendable {
         }
     }
 
-    func resolvedSnapshot(_ snapshot: SavedThreadSnapshot) -> SavedThreadSnapshot {
-        guard snapshot.effectiveMediaMode != .textOnly else { return snapshot }
+    struct Resolution: Sendable {
+        let snapshot: SavedThreadSnapshot
+        let unavailableCount: Int
+    }
+
+    func resolvedSnapshot(_ snapshot: SavedThreadSnapshot) -> Resolution {
+        guard snapshot.effectiveMediaMode != .textOnly else {
+            return Resolution(snapshot: snapshot, unavailableCount: 0)
+        }
         var resolved: [String: URL] = [:]
-        for asset in snapshot.effectiveMediaAssets {
-            guard let localURL = verifiedURL(for: asset, threadID: snapshot.id) else { continue }
-            asset.sourceIdentities.forEach { resolved[$0] = localURL }
+        var unavailable = 0
+        for group in Dictionary(grouping: snapshot.effectiveMediaAssets, by: \.fileName).values {
+            if Task.isCancelled { break }
+            guard let asset = group.first, let url = verifiedURL(for: asset, threadID: snapshot.id),
+                  (try? Self.sha256(fileURL: url, cancellable: true)) == asset.sha256 else {
+                unavailable += 1
+                continue
+            }
+            for asset in group {
+                asset.sourceIdentities.forEach { resolved[$0] = url }
+            }
         }
         let mode = snapshot.effectiveMediaMode
         var result = snapshot
@@ -359,7 +374,7 @@ final class SavedThreadMediaStore: @unchecked Sendable {
             }
             return savedPost
         }
-        return result
+        return Resolution(snapshot: result, unavailableCount: unavailable)
     }
 
     func backupFiles(
@@ -872,11 +887,12 @@ final class SavedThreadMediaStore: @unchecked Sendable {
         return count
     }
 
-    private static func sha256(fileURL: URL) throws -> String {
+    private static func sha256(fileURL: URL, cancellable: Bool = false) throws -> String {
         let handle = try FileHandle(forReadingFrom: fileURL)
         defer { try? handle.close() }
         var hasher = SHA256()
         while let data = try handle.read(upToCount: 1_024 * 1_024), data.isEmpty == false {
+            if cancellable { try Task.checkCancellation() }
             hasher.update(data: data)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()

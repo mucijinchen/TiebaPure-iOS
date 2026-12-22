@@ -41,6 +41,18 @@ final class ForumSignCoordinator: ObservableObject {
         self.requestSpacing = requestSpacing
     }
 
+    // Promote only successes that originally had no ID. Never merge two known IDs.
+    nonisolated static func resolvedIDs(_ forums: [Forum], unresolved: Set<String>) -> [String: Int64] {
+        var candidates: [String: Set<Int64>] = [:]
+        for forum in forums where forum.id > 0 {
+            let name = TiebaForumName.literal(forum.name)
+            if !name.isEmpty, unresolved.contains(name) {
+                candidates[name, default: []].insert(forum.id)
+            }
+        }
+        return candidates.compactMapValues { $0.count == 1 ? $0.first : nil }
+    }
+
     nonisolated static func pendingForums(
         _ forums: [Forum], completed: Set<Int64>, names: Set<String>
     ) -> [Forum] {
@@ -78,14 +90,24 @@ final class ForumSignCoordinator: ObservableObject {
             let day = settings.today
             var completed = automatic ? settings.completedForums(account.id) : Set<Int64>()
             var completedNames = automatic ? settings.completedNames(account.id) : Set<String>()
+            var unresolved = Set<String>()
+            var resolved = Set<String>()
             defer {
                 if !Task.isCancelled {
-                    settings.rememberAttempt(account.id, day: day, completed: completed, names: completedNames)
+                    settings.rememberAttempt(
+                        account.id, day: day, completed: completed, names: completedNames,
+                        unresolved: unresolved, resolved: resolved
+                    )
                 }
             }
             do {
                 let forums = try await api.followedForums(account: account)
                 try Task.checkCancellation()
+                if automatic {
+                    let matches = Self.resolvedIDs(forums, unresolved: settings.unresolvedNames(account.id))
+                    completed.formUnion(matches.values)
+                    resolved.formUnion(matches.keys)
+                }
                 let pending = Self.pendingForums(forums, completed: completed, names: completedNames)
                 for (index, forum) in pending.enumerated() {
                     if index > 0 {
@@ -97,7 +119,11 @@ final class ForumSignCoordinator: ObservableObject {
                         try Task.checkCancellation()
                         if forum.id > 0 { completed.insert(forum.id) }
                         let name = TiebaForumName.literal(forum.name)
-                        if !name.isEmpty { completedNames.insert(name) }
+                        if !name.isEmpty {
+                            completedNames.insert(name)
+                            if forum.id > 0 { resolved.insert(name) }
+                            else { unresolved.insert(name) }
+                        }
                         if result.wasAlreadySigned {
                             summary.alreadySignedCount += 1
                         } else {

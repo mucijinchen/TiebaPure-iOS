@@ -3,6 +3,30 @@ import XCTest
 @testable import TiebaPure
 
 @available(iOS 17.0, *)
+private enum HistoryBeforeRawNames {
+    @Model
+    final class BrowsingHistoryRecord {
+        var threadID: Int64
+        var forumID: Int64?
+        var title: String
+        var authorDisplayName: String
+        var forumDisplayName: String?
+        var visitedAt: Date
+        var sortIndex: Int
+
+        init() {
+            threadID = 123
+            forumID = 456
+            title = "升级前帖子"
+            authorDisplayName = "作者"
+            forumDisplayName = "网吧"
+            visitedAt = Date()
+            sortIndex = 0
+        }
+    }
+}
+
+@available(iOS 17.0, *)
 private enum LegacyContentDraftSchemaV1: VersionedSchema {
     static let versionIdentifier = Schema.Version(1, 0, 0)
 
@@ -494,6 +518,27 @@ final class ContentDraftTests: XCTestCase {
         )
         XCTAssertEqual(repaired.imagesByteCount, originalBlob.count)
         XCTAssertEqual(repaired.imagesBlob, originalBlob)
+    }
+
+    @MainActor
+    func testHistoryReopensWithMissingRawNameAndAuthorID() throws {
+        let location = try makeTemporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: location.directory) }
+        do {
+            var models = AppModelContainer.models
+            let index = try XCTUnwrap(models.firstIndex { $0 == BrowsingHistoryRecord.self })
+            models[index] = HistoryBeforeRawNames.BrowsingHistoryRecord.self
+            let container = try makePersistentModelContainer(at: location.store, models: models)
+            container.mainContext.insert(HistoryBeforeRawNames.BrowsingHistoryRecord())
+            try container.mainContext.save()
+        }
+        let upgraded = try makePersistentModelContainer(at: location.store)
+        let row = try XCTUnwrap(upgraded.mainContext.fetch(FetchDescriptor<BrowsingHistoryRecord>()).first)
+        XCTAssertEqual(row.threadID, 123)
+        XCTAssertEqual(row.forumID, 456)
+        XCTAssertEqual(row.forumDisplayName, "网吧")
+        XCTAssertNil(row.forumName)
+        XCTAssertNil(row.authorID)
     }
 
     @MainActor

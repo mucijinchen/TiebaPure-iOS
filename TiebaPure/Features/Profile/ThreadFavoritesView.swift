@@ -648,7 +648,7 @@ enum ThreadFavoritesListPolicy {
         ) == false {
             return false
         }
-        if blocklist.blocksUser(id: 0, names: [favorite.authorDisplayName]) {
+        if blocklist.blocksUser(id: favorite.authorID, names: [favorite.authorDisplayName]) {
             return false
         }
         if blocklist.containsKeyword(in: favorite.title) {

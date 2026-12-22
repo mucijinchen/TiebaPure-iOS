@@ -931,6 +931,27 @@ final class TiebaPureSmokeTests: XCTestCase {
         )
     }
 
+    func testHistoryUsesRawForumAndAuthorIDWithoutGuessingAmbiguousLegacyNames() throws {
+        let rules = BlocklistSnapshot(entries: [
+            BlocklistEntry(kind: .forum, value: "网吧", userID: nil, literalForumName: true),
+            BlocklistEntry(kind: .forum, value: "Swift", userID: nil, literalForumName: true),
+            BlocklistEntry(kind: .user, value: "小林", userID: 101)
+        ])
+        var row = BrowsingHistoryEntry(threadID: 10, title: "标题", authorDisplayName: "小林",
+                                       forumDisplayName: "网吧", forumName: "网", authorID: 202, visitedAt: Date())
+        XCTAssertTrue(BrowsingHistoryListPolicy.shouldKeep(row, blocklist: rules))
+        row.forumName = "网吧"
+        XCTAssertFalse(BrowsingHistoryListPolicy.shouldKeep(row, blocklist: rules))
+        row.forumName = nil
+        XCTAssertTrue(BrowsingHistoryListPolicy.shouldKeep(row, blocklist: rules))
+        row.forumName = "Swift"
+        row.forumDisplayName = "Swift吧"
+        XCTAssertFalse(BrowsingHistoryListPolicy.shouldKeep(row, blocklist: rules))
+        row.forumName = "网"
+        row.authorID = 101
+        XCTAssertFalse(BrowsingHistoryListPolicy.shouldKeep(row, blocklist: rules))
+    }
+
     func testBrowsingHistoryPresentationFiltersAvailableFieldsAndDeletesVisibleID() {
         let now = Date(timeIntervalSince1970: 100)
         let original = [

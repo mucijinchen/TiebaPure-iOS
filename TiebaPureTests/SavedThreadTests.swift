@@ -50,6 +50,59 @@ final class SavedThreadTests: XCTestCase {
         XCTAssertTrue(store.updateCandidates(automatic: true).isEmpty)
     }
 
+    func testCaptureRetriesWrongPageAndRejectsConflictingEndMarker() async throws {
+        let snapshot = try await capturedSnapshot()
+        let good = ThreadPage(thread: snapshot.thread, forum: snapshot.forum,
+                              mainPost: snapshot.mainPost?.post, posts: snapshot.posts.map(\.post),
+                              currentPage: 1, totalPage: 1, hasMore: false)
+        var wrong = good
+        wrong.currentPage = 2
+        wrong.totalPage = 2
+        var calls = 0
+        let recovered = try await SavedThreadCaptureService.checkedPage(number: 1, threadID: snapshot.id) {
+            calls += 1
+            return calls == 1 ? wrong : good
+        }
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(recovered, good)
+        var conflict = good
+        conflict.hasMore = true
+        for invalid in [wrong, conflict] {
+            calls = 0
+            do {
+                _ = try await SavedThreadCaptureService.checkedPage(number: 1, threadID: snapshot.id) {
+                    calls += 1
+                    return invalid
+                }
+                XCTFail("不一致的分页不能生成快照")
+            } catch let error as SavedThreadError {
+                XCTAssertEqual(error, .inconsistentPagination)
+                XCTAssertEqual(calls, 2)
+            }
+        }
+    }
+
+    func testOfflineResolutionDetectsMissingAndSameLengthCorruptMedia() async throws {
+        let directory = try makeTemporaryDirectory()
+        let store = SavedThreadStore(baseDirectoryURL: directory)
+        let bytes = Data("sample".utf8)
+        let asset = mediaAsset(data: bytes, source: "voice:" + String(repeating: "a", count: 32))
+        let snapshot = snapshotWithAsset(try await capturedSnapshot(), asset: asset)
+        let media = store.mediaStore
+        XCTAssertEqual(media.resolvedSnapshot(snapshot).unavailableCount, 1)
+        let prepared = try media.prepareImport(snapshot: snapshot, files: [asset.fileName: bytes])
+        try store.save(snapshot, preparedMedia: prepared)
+        XCTAssertEqual(media.resolvedSnapshot(snapshot).unavailableCount, 0)
+        let url = savedThreadMediaRoot(in: directory).appendingPathComponent(String(snapshot.id))
+            .appendingPathComponent(asset.fileName)
+        try Data("short".utf8).write(to: url)
+        XCTAssertEqual(media.resolvedSnapshot(snapshot).unavailableCount, 1)
+        try Data("broken".utf8).write(to: url)
+        let resolution = media.resolvedSnapshot(snapshot)
+        XCTAssertEqual(resolution.unavailableCount, 1)
+        XCTAssertEqual(resolution.snapshot.posts.count, snapshot.posts.count)
+    }
+
     func testCaptureIncludesMainPostRepliesAndAllSubposts() async throws {
         let snapshot = try await SavedThreadCaptureService(api: FixtureTiebaAPI()).capture(
             account: nil,

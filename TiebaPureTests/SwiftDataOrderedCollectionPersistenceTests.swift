@@ -42,7 +42,10 @@ final class SwiftDataOrderedCollectionPersistenceTests: XCTestCase {
     func testBrowsingAsyncExecutorCommitIsVisibleToFreshLoader() async throws {
         let container = try makeInMemoryModelContainer()
         let writer = SwiftDataBrowsingHistoryPersistence(modelContainer: container)
-        let first = makeBrowsingEntry(threadID: 1, visitedAt: 1)
+        var first = makeBrowsingEntry(threadID: 1, visitedAt: 1)
+        _ = try await writer.upsert(first, limit: 10)
+        first.forumName = "网吧"
+        first.authorID = 101
         let second = makeBrowsingEntry(threadID: 2, visitedAt: 2)
 
         _ = try await writer.upsert(first, limit: 10)
@@ -50,7 +53,7 @@ final class SwiftDataOrderedCollectionPersistenceTests: XCTestCase {
         XCTAssertEqual(committed.map(\.threadID), [2, 1])
 
         let loader = SwiftDataBrowsingHistoryPersistence(modelContainer: container)
-        XCTAssertEqual(try loader.load().map(\.threadID), [2, 1])
+        XCTAssertEqual(try loader.load(), [second, first])
     }
 
     @MainActor

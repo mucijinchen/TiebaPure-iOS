@@ -25,6 +25,7 @@ struct BlocklistSnapshot: Equatable, Sendable {
     var keywords: Set<String>
     var userIDs: Set<Int64>
     var userNames: Set<String>
+    var identifiedUserNames: Set<String> = []
     var forumIDs: Set<Int64>
     var forumNames: Set<String>
     // A known name attached to a FID is only a fallback for endpoints missing the FID.
@@ -52,7 +53,7 @@ struct BlocklistSnapshot: Equatable, Sendable {
     var isEmpty: Bool {
         keywords.isEmpty
             && userIDs.isEmpty
-            && userNames.isEmpty
+            && userNames.isEmpty && identifiedUserNames.isEmpty
             && forumIDs.isEmpty
             && forumNames.isEmpty && identifiedForumNames.isEmpty && literalForumNames.isEmpty
     }
@@ -65,10 +66,11 @@ struct BlocklistSnapshot: Equatable, Sendable {
 
     func blocksUser(id: Int64, names: [String]) -> Bool {
         if id > 0, userIDs.contains(id) { return true }
-        guard userNames.isEmpty == false else { return false }
+        guard !userNames.isEmpty || (id <= 0 && !identifiedUserNames.isEmpty) else { return false }
         return names.contains { name in
             guard name.isEmpty == false else { return false }
-            return userNames.contains(TiebaUserName.normalized(name))
+            let normalized = TiebaUserName.normalized(name)
+            return userNames.contains(normalized) || (id <= 0 && identifiedUserNames.contains(normalized))
         }
     }
 

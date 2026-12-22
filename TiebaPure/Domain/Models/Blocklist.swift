@@ -143,6 +143,7 @@ extension BlocklistSnapshot {
         var keywords = Set<String>()
         var userIDs = Set<Int64>()
         var userNames = Set<String>()
+        var identifiedUsers = Set<String>()
         var forumIDs = Set<Int64>()
         var forumNames = Set<String>()
         var identified = Set<String>()
@@ -160,7 +161,10 @@ extension BlocklistSnapshot {
                 // UID-backed entries. Some legacy endpoints omit the UID, and
                 // otherwise the same blocked account could reappear there.
                 let name = TiebaUserName.normalized(entry.value)
-                if name.isEmpty == false { userNames.insert(name) }
+                if !name.isEmpty {
+                    if (entry.userID ?? 0) > 0 { identifiedUsers.insert(name) }
+                    else { userNames.insert(name) }
+                }
             case .forum:
                 if let forumID = entry.forumID, forumID > 0 {
                     forumIDs.insert(forumID)
@@ -184,6 +188,7 @@ extension BlocklistSnapshot {
             forumNames: []
         )
         self.forumNames = forumNames
+        identifiedUserNames = identifiedUsers
         identifiedForumNames = identified
         literalForumNames = literal
     }
@@ -312,10 +317,8 @@ final class BlocklistStore: ObservableObject {
         let normalizedName = TiebaUserName.normalized(displayName)
         return Set(entries.compactMap { entry -> String? in
             guard entry.kind == .user else { return nil }
-            if let userID = entry.userID {
-                if id > 0 && userID == id {
-                    return entry.id
-                }
+            if let userID = entry.userID, userID > 0, id > 0 {
+                return userID == id ? entry.id : nil
             }
             guard normalizedName.isEmpty == false else { return nil }
             return TiebaUserName.normalized(entry.value) == normalizedName ? entry.id : nil

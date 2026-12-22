@@ -701,7 +701,7 @@ final class ContentFilterTests: XCTestCase {
         store.addUser(id: 42, displayName: "用户甲改名")
         XCTAssertEqual(store.entries(of: .user).count, 1)
         XCTAssertEqual(store.entries(of: .user).first?.value, "用户甲改名")
-        XCTAssertTrue(snapshots.last?.userNames.contains(TiebaUserName.normalized("用户甲改名")) == true)
+        XCTAssertTrue(snapshots.last?.identifiedUserNames.contains(TiebaUserName.normalized("用户甲改名")) == true)
 
         store.addForum(named: "  Steam  ")
         store.addForum(named: "steam")
@@ -808,6 +808,24 @@ final class ContentFilterTests: XCTestCase {
         XCTAssertTrue(BlocklistSnapshot(entries: reloaded.entries).blocksForum(named: "STEAM吧"))
 
         defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    @MainActor
+    func testSameNicknameDoesNotMatchOrRemoveAnotherUserID() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = BlocklistStore(defaults: defaults, key: "rules", publishSnapshot: { _ in })
+        store.addUser(id: 101, displayName: "小林")
+        let rules = BlocklistSnapshot(entries: store.entries)
+        XCTAssertFalse(rules.blocksUser(id: 202, names: ["小林"]))
+        XCTAssertTrue(rules.blocksUser(id: 0, names: ["小林"]))
+        XCTAssertFalse(store.isUserBlocked(id: 202, displayName: "小林"))
+        XCTAssertTrue(store.toggleUser(id: 202, displayName: "小林"))
+        XCTAssertFalse(store.toggleUser(id: 202, displayName: "小林"))
+        store.reload()
+        XCTAssertTrue(store.isUserBlocked(id: 101, displayName: "改名"))
+        XCTAssertFalse(store.isUserBlocked(id: 202, displayName: "小林"))
     }
 
     @MainActor

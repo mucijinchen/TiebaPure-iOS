@@ -8,6 +8,7 @@ struct AccountThreadFavorite: Equatable, Sendable, Identifiable {
     var forumName: String
     var title: String
     var authorDisplayName: String
+    var authorID: Int64 = 0
     var replyCount: Int
     var lastReplyAt: Date?
     /// The floor Baidu remembered when the thread was collected. The service
@@ -97,21 +98,25 @@ struct ThreadStoreListResponseDTO: Decodable {
         var forumName: String
         var title: String
         var authorDisplayName: String
+        var authorID: Int64
         var replyCount: Int
         var lastReplyAt: Date?
         var markedPostID: UInt64?
 
         private struct AuthorDTO: Decodable {
+            var id: Int64
             var name: String
             var displayName: String
 
             enum CodingKeys: String, CodingKey {
+                case id
                 case name
                 case displayName = "name_show"
             }
 
             init(from decoder: Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
+                id = container.storeFlexibleInt64(forKey: .id)
                 name = (try? container.decode(String.self, forKey: .name)) ?? ""
                 displayName = (try? container.decode(String.self, forKey: .displayName)) ?? ""
             }
@@ -139,6 +144,7 @@ struct ThreadStoreListResponseDTO: Decodable {
             forumName = container.storeStringIfPresent(forKey: .forumName) ?? ""
             title = container.storeStringIfPresent(forKey: .title) ?? ""
             let author = try? container.decodeIfPresent(AuthorDTO.self, forKey: .author)
+            authorID = author?.id ?? 0
             authorDisplayName = author.map { $0.displayName.isEmpty ? $0.name : $0.displayName } ?? ""
             replyCount = container.storeFlexibleInt(forKey: .replyCount)
             let timestamp = container.storeFlexibleInt64(forKey: .lastReplyAt)
@@ -155,6 +161,7 @@ struct ThreadStoreListResponseDTO: Decodable {
                 forumName: forumName,
                 title: title.isEmpty ? "帖子 \(threadID)" : title,
                 authorDisplayName: authorDisplayName.isEmpty ? "未知用户" : authorDisplayName,
+                authorID: authorID,
                 replyCount: replyCount,
                 lastReplyAt: lastReplyAt,
                 markedPostID: markedPostID

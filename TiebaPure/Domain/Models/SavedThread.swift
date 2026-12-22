@@ -790,26 +790,10 @@ struct SavedThreadCaptureService {
         savedAt: Date = Date()
     ) async throws -> SavedThreadSnapshot {
         try Task.checkCancellation()
-        var firstPage = try await loadThreadPage(
-            account: account,
-            threadID: threadID,
-            page: 1,
-            forumID: forumID
-        )
-        if ThreadPageMainPostPolicy.mainPost(in: firstPage) == nil {
-            firstPage = try await loadThreadPage(
-                account: account,
-                threadID: threadID,
-                page: 1,
-                forumID: forumID
-            )
+        let firstPage = try await Self.checkedPage(number: 1, threadID: threadID) {
+            try await loadThreadPage(account: account, threadID: threadID, page: 1, forumID: forumID)
         }
-        guard firstPage.thread.id == threadID,
-              firstPage.totalPage > 0,
-              firstPage.totalPage <= SavedThreadPolicy.maximumThreadPages,
-              let mainPost = ThreadPageMainPostPolicy.mainPost(in: firstPage),
-              mainPost.id > 0,
-              firstPage.forum.id > 0 else {
+        guard let mainPost = ThreadPageMainPostPolicy.mainPost(in: firstPage) else {
             throw SavedThreadError.incompleteThread
         }
 
@@ -820,16 +804,12 @@ struct SavedThreadCaptureService {
         if firstPage.totalPage > 1 {
             for pageNumber in 2...firstPage.totalPage {
                 try Task.checkCancellation()
-                let page = try await loadThreadPage(
-                    account: account,
-                    threadID: threadID,
-                    page: pageNumber,
-                    forumID: firstPage.forum.id
-                )
-                guard page.thread.id == threadID,
-                      page.currentPage == pageNumber,
-                      page.totalPage == firstPage.totalPage else {
-                    throw SavedThreadError.inconsistentPagination
+                let page = try await Self.checkedPage(
+                    number: pageNumber, threadID: threadID, total: firstPage.totalPage
+                ) {
+                    try await loadThreadPage(
+                        account: account, threadID: threadID, page: pageNumber, forumID: firstPage.forum.id
+                    )
                 }
                 appendUnique(page.posts, to: &orderedPosts, knownIDs: &knownPostIDs)
             }
@@ -864,6 +844,33 @@ struct SavedThreadCaptureService {
             posts: savedPosts,
             savedAt: savedAt
         ).validated()
+    }
+
+    // A missing floor can be legitimate. Use server pagination, not floor continuity.
+    static func checkedPage(
+        number: Int, threadID: Int64, total: Int? = nil,
+        fetch: () async throws -> ThreadPage
+    ) async throws -> ThreadPage {
+        for attempt in 0...1 {
+            try Task.checkCancellation()
+            let page = try await fetch()
+            try Task.checkCancellation()
+            guard page.thread.id == threadID else { throw SavedThreadError.inconsistentPagination }
+            if number == 1 {
+                guard let main = ThreadPageMainPostPolicy.mainPost(in: page),
+                      main.id > 0, page.forum.id > 0 else {
+                    if attempt == 0 { continue }
+                    throw SavedThreadError.incompleteThread
+                }
+            }
+            if page.currentPage == number,
+               number > 0, page.totalPage >= number, page.totalPage <= SavedThreadPolicy.maximumThreadPages,
+               total == nil || total == page.totalPage,
+               page.hasMore == (number < page.totalPage) {
+                return page
+            }
+        }
+        throw SavedThreadError.inconsistentPagination
     }
 
     private func loadThreadPage(

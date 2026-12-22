@@ -1,6 +1,10 @@
 import Foundation
 
-protocol TiebaAPIService {
+protocol AccountThreadFavoritesProviding {
+    func accountThreadFavorites(account: Account, page: Int) async throws -> AccountThreadFavoritesPage
+}
+
+protocol TiebaAPIService: AccountThreadFavoritesProviding {
     func validateLogin(cookies: BaiduCookies) async throws -> Account
     func personalizedThreads(account: Account?, page: Int, loadType: Int) async throws -> [ThreadSummary]
     func followedForums(account: Account) async throws -> [Forum]
@@ -50,7 +54,6 @@ protocol TiebaAPIService {
     func forumMembership(account: Account, forum: Forum) async throws -> ForumMembership
     func setForumFollowed(account: Account, forum: Forum, followed: Bool) async throws -> ForumMembership
     func signForum(account: Account, forum: Forum) async throws -> ForumSignResult
-    func accountThreadFavorites(account: Account, page: Int) async throws -> AccountThreadFavoritesPage
     func setAccountThreadFavorite(
         account: Account,
         threadID: Int64,

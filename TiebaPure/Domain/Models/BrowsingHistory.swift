@@ -7,6 +7,8 @@ struct BrowsingHistoryEntry: Codable, Equatable, Identifiable, Sendable {
     var title: String
     var authorDisplayName: String
     var forumDisplayName: String?
+    var forumName: String?
+    var authorID: Int64?
     var visitedAt: Date
 
     var id: Int64 { threadID }
@@ -17,6 +19,8 @@ struct BrowsingHistoryEntry: Codable, Equatable, Identifiable, Sendable {
         title: String,
         authorDisplayName: String,
         forumDisplayName: String? = nil,
+        forumName: String? = nil,
+        authorID: Int64? = nil,
         visitedAt: Date
     ) {
         self.threadID = threadID
@@ -24,6 +28,8 @@ struct BrowsingHistoryEntry: Codable, Equatable, Identifiable, Sendable {
         self.title = title
         self.authorDisplayName = authorDisplayName
         self.forumDisplayName = forumDisplayName
+        self.forumName = forumName
+        self.authorID = authorID
         self.visitedAt = visitedAt
     }
 }
@@ -60,6 +66,8 @@ enum BrowsingHistoryPolicy {
             title: title,
             authorDisplayName: author.isEmpty ? "未知用户" : author,
             forumDisplayName: resolvedForumDisplayName(thread: thread, forum: forum),
+            forumName: rawForumName(thread.forumName) ?? rawForumName(forum?.name),
+            authorID: thread.author.id > 0 ? thread.author.id : nil,
             visitedAt: visitedAt
         )
     }
@@ -114,12 +122,20 @@ enum BrowsingHistoryPolicy {
                 title: cleanedTitle.isEmpty ? "帖子 \(item.threadID)" : cleanedTitle,
                 authorDisplayName: cleanedAuthor.isEmpty ? "未知用户" : cleanedAuthor,
                 forumDisplayName: cleanedForum?.isEmpty == false ? cleanedForum : nil,
+                forumName: rawForumName(item.forumName),
+                authorID: item.authorID.flatMap { $0 > 0 ? $0 : nil },
                 visitedAt: item.visitedAt
             ))
             if result.count == effectiveLimit { break }
         }
 
         return result
+    }
+
+    private static func rawForumName(_ value: String?) -> String? {
+        guard let name = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, name.count <= BlocklistPolicy.maximumForumNameCharacters else { return nil }
+        return name
     }
 
     private static func resolvedForumDisplayName(

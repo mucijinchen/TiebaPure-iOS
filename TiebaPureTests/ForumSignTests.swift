@@ -267,6 +267,25 @@ final class ForumSignTests: XCTestCase {
     }
 
     @MainActor
+    func testSignBindsOnlyUniqueIDForPriorNameOnlySuccess() throws {
+        let settings = ForumSignSettingsStore(defaults: try makeScratchDefaults())
+        var b = FixtureTiebaAPI.forum
+        b.name = "B"
+        var other = b
+        other.id = 202
+        settings.rememberAttempt(account.id, day: settings.today, completed: [], names: ["b"], unresolved: ["b"])
+        let names = settings.unresolvedNames(account.id)
+        XCTAssertTrue(ForumSignCoordinator.resolvedIDs([b, other], unresolved: names).isEmpty)
+        let match = ForumSignCoordinator.resolvedIDs([b, b], unresolved: names)
+        XCTAssertEqual(match, ["b": b.id])
+        settings.rememberAttempt(account.id, day: settings.today, completed: [b.id], names: ["b"], resolved: ["b"])
+        XCTAssertTrue(settings.unresolvedNames(account.id).isEmpty)
+        XCTAssertEqual(ForumSignCoordinator.pendingForums(
+            [b, other], completed: settings.completedForums(account.id), names: settings.completedNames(account.id)
+        ), [other])
+    }
+
+    @MainActor
     func testAutomaticRetrySkipsSuccessfulForumsAndResetsNextDay() async throws {
         let defaults = try makeScratchDefaults()
         var date = Date(timeIntervalSince1970: 1_800_000_000)

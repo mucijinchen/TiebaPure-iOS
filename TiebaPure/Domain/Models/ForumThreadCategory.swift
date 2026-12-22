@@ -113,6 +113,11 @@ struct ForumThreadSortPreferenceStore {
         let forumKey = Self.preferenceKey(for: forum)
         let name = Self.nameKey(for: forum)
         let owner = name.flatMap { preferences["owner:" + $0] }
+        if forum.id > 0, let name, owner != nil {
+            let previous = preferences
+            Self.removeAliases(of: forumKey, except: name, from: &preferences)
+            if preferences != previous { persist(preferences) }
+        }
         let fallback = owner == nil || owner == forumKey ? name : nil
         guard let rawValue = preferences[forumKey] ?? fallback.flatMap({ preferences[$0] }) else {
             return .replyTime
@@ -149,8 +154,8 @@ struct ForumThreadSortPreferenceStore {
             let alias = "owner:" + name
             if forum.id > 0 {
                 Self.removeAliases(of: forumKey, from: &preferences)
-                // A reset for an older ID must not erase a newer owner's alias.
-                if value != nil || preferences[alias] == nil {
+                // A stale name for one ID must not take another ID's alias.
+                if preferences[alias] == nil {
                     preferences[alias] = value == nil ? nil : forumKey
                     preferences[name] = value
                 }
@@ -162,9 +167,10 @@ struct ForumThreadSortPreferenceStore {
         persist(preferences)
     }
 
-    private static func removeAliases(of id: String, from preferences: inout [String: String]) {
+    private static func removeAliases(of id: String, except retained: String? = nil, from preferences: inout [String: String]) {
         let aliases = preferences.keys.filter { $0.hasPrefix("owner:name:") && preferences[$0] == id }
         for alias in aliases {
+            if let retained, alias == "owner:" + retained { continue }
             preferences.removeValue(forKey: alias)
             preferences.removeValue(forKey: String(alias.dropFirst("owner:".count)))
         }

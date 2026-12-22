@@ -6,6 +6,41 @@ final class AccountThreadFavoritesTests: XCTestCase {
         FixtureTiebaAPI.account
     }
 
+    @MainActor
+    func testReloadAfterSkippingBadPagesReplacesCacheButPaginationAppends() async throws {
+        struct Pages: AccountThreadFavoritesProviding {
+            let firstID: Int64
+            let skip: Bool
+            var emptyEnd = false
+            func accountThreadFavorites(account: Account, page: Int) async throws -> AccountThreadFavoritesPage {
+                if emptyEnd && page >= 4 {
+                    let json = #"{"error_code":0,"data":{"thread_list":[],"has_more":0}}"#
+                    return try JSONDecoder().decode(ThreadStoreListResponseDTO.self, from: Data(json.utf8)).page(number: page)
+                }
+                let rows = skip && page < 4 ? "[null]" : "[{\"tid\":\(firstID + Int64(page))}]"
+                let json = #"{"error_code":0,"data":{"thread_list":\#(rows),"has_more":1}}"#
+                return try JSONDecoder().decode(ThreadStoreListResponseDTO.self, from: Data(json.utf8)).page(number: page)
+            }
+        }
+        let loader = AccountThreadFavoritesLoader()
+        await loader.reload(account: account, api: Pages(firstID: 99, skip: false))
+        let pages = Pages(firstID: 785, skip: true)
+        await loader.reload(account: account, api: pages)
+        XCTAssertEqual(loader.favorites.map(\.threadID), [100])
+        XCTAssertEqual(loader.continuationPage, 4)
+        var empty = pages
+        empty.emptyEnd = true
+        await loader.continueAfterUnreadablePages(account: account, api: empty)
+        XCTAssertEqual(loader.favorites.map(\.threadID), [100])
+        XCTAssertNotNil(loader.errorMessage)
+        await loader.reload(account: account, api: pages)
+        await loader.continueAfterUnreadablePages(account: account, api: pages)
+        XCTAssertEqual(loader.favorites.map(\.threadID), [789])
+        XCTAssertNil(loader.errorMessage)
+        await loader.loadMore(account: account, api: pages)
+        XCTAssertEqual(loader.favorites.map(\.threadID), [789, 790])
+    }
+
     func testMalformedFavoritesKeepGoodRowsAndBoundEmptyPageRetries() async throws {
         func decode(_ rows: String, more: Int, page: Int) throws -> AccountThreadFavoritesPage {
             let json = #"{"error_code":0,"data":{"thread_list":\#(rows),"has_more":\#(more)}}"#
@@ -72,6 +107,16 @@ final class AccountThreadFavoritesTests: XCTestCase {
 
     /// Mirrors the live payload: `tid`/`id` both present, `has_more` as a
     /// number, and the collected floor as a string.
+    func testAccountFavoriteUsesAuthorIDBeforeNickname() throws {
+        let rules = BlocklistSnapshot(entries: [BlocklistEntry(kind: .user, value: "小林", userID: 101)])
+        for (id, visible) in [("101", false), (#""202""#, true), ("null", false)] {
+            let json = #"{"tid":42,"fname":"测试","fid":100,"author":{"id":\#(id),"name_show":"小林"}}"#
+            let row = try JSONDecoder().decode(ThreadStoreListResponseDTO.ThreadDTO.self, from: Data(json.utf8))
+            let favorite = try XCTUnwrap(row.favorite)
+            XCTAssertEqual(ThreadFavoritesListPolicy.shouldKeep(favorite, blocklist: rules), visible)
+        }
+    }
+
     func testResponseDecodesLiveShape() throws {
         let json = Data("""
         {
@@ -109,6 +154,7 @@ final class AccountThreadFavoritesTests: XCTestCase {
         XCTAssertEqual(favorite.forumID, 22_295_035)
         XCTAssertEqual(favorite.forumName, "皇室战争")
         XCTAssertEqual(favorite.title, "超级选卡多少也有点运气在的")
+        XCTAssertEqual(favorite.authorID, 123)
         XCTAssertEqual(favorite.authorDisplayName, "那改个名吧", "优先展示昵称而不是原始用户名")
         XCTAssertEqual(favorite.replyCount, 19)
         XCTAssertEqual(favorite.lastReplyAt, Date(timeIntervalSince1970: 1_748_670_872))

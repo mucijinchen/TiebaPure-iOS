@@ -110,6 +110,25 @@ final class CrossVersionStateRegressionTests: XCTestCase,
         XCTAssertEqual(store.selection(for: link), .replyTime)
     }
 
+    func testRenameIntoOwnedAliasClearsOldNameWithoutTakingOtherOwner() throws {
+        let store = ForumThreadSortPreferenceStore(defaults: try makeScratchDefaults())
+        var renamed = FixtureTiebaAPI.forum
+        let existing = FixtureTiebaAPI.forumTwo
+        store.select(.publishTime, for: renamed)
+        store.select(.publishTime, for: existing)
+        var old = renamed
+        old.id = 0
+        renamed.name = existing.name
+        XCTAssertEqual(store.selection(for: renamed), .publishTime)
+        XCTAssertEqual(store.selection(for: old), .replyTime)
+        store.select(.publishTime, for: renamed)
+        var link = existing
+        link.id = 0
+        store.select(.replyTime, for: link)
+        XCTAssertEqual(store.selection(for: existing), .replyTime)
+        XCTAssertEqual(store.selection(for: renamed), .publishTime)
+    }
+
     func testRenamedForumDropsOldSortAliasAndKeepsOtherOwners() throws {
         let store = ForumThreadSortPreferenceStore(defaults: try makeScratchDefaults())
         var renamed = FixtureTiebaAPI.forum

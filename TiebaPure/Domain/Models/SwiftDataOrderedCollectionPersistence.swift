@@ -129,6 +129,8 @@ private actor BrowsingHistoryDatabaseActor {
                 existing.title = entry.title
                 existing.authorDisplayName = entry.authorDisplayName
                 existing.forumDisplayName = entry.forumDisplayName
+                existing.forumName = entry.forumName
+                existing.authorID = entry.authorID
                 existing.visitedAt = entry.visitedAt
             } else {
                 let inserted = BrowsingHistoryRecord(entry: entry, sortIndex: 0)

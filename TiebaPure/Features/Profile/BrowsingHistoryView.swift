@@ -398,17 +398,22 @@ enum BrowsingHistoryListPolicy {
         _ entry: BrowsingHistoryEntry,
         blocklist: BlocklistSnapshot
     ) -> Bool {
-        if blocklist.blocksUser(id: 0, names: [entry.authorDisplayName]) {
+        if blocklist.blocksUser(id: entry.authorID ?? 0, names: [entry.authorDisplayName]) {
             return false
         }
         if blocklist.containsKeyword(in: entry.title) {
             return false
         }
-        if blocklist.blocksForum(
-            id: entry.forumID,
-            names: entry.forumDisplayName.map { [$0] } ?? []
-        ) {
-            return false
+        if let name = entry.forumName {
+            return !blocklist.blocksForum(id: entry.forumID, names: [name])
+        }
+        // Legacy rows only stored the label. A suffix can be decorative or literal.
+        if blocklist.blocksForum(id: entry.forumID, names: []) { return false }
+        if let label = entry.forumDisplayName {
+            if !label.hasSuffix("吧") {
+                return !blocklist.blocksForum(id: entry.forumID, names: [label])
+            }
+            return !blocklist.forumNames.contains(TiebaForumName.normalized(label))
         }
         return true
     }

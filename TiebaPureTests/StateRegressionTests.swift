@@ -203,6 +203,8 @@ final class StateRegressionTests: XCTestCase, StateRegressionScratchDefaultsProv
         XCTAssertEqual(store.items.last?.title, "更新后的第一条")
         XCTAssertEqual(store.items.first?.forumID, 303)
         XCTAssertEqual(store.items.last?.forumDisplayName, "测试吧")
+        XCTAssertEqual(store.items.last?.forumName, "测试")
+        XCTAssertEqual(store.items.last?.authorID, author.id)
         XCTAssertEqual(store.items.first?.visitedAt, Date(timeIntervalSince1970: 4))
 
         let reloaded = BrowsingHistoryStore(

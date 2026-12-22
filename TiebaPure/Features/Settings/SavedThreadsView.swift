@@ -360,12 +360,14 @@ struct SavedThreadsView: View {
 private struct SavedThreadDetailDestination: View {
     let snapshot: SavedThreadSnapshot
     let mediaStore: SavedThreadMediaStore
-    @State private var resolvedSnapshot: SavedThreadSnapshot?
+    @State private var resolvedSnapshot: SavedThreadMediaStore.Resolution?
 
     var body: some View {
         Group {
             if let resolvedSnapshot {
-                SavedThreadDetailView(snapshot: resolvedSnapshot)
+                SavedThreadDetailView(
+                    snapshot: resolvedSnapshot.snapshot, unavailableMediaCount: resolvedSnapshot.unavailableCount
+                )
             } else {
                 ProgressView("正在读取本地帖子")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -373,9 +375,14 @@ private struct SavedThreadDetailDestination: View {
             }
         }
         .task {
-            let value = await Task.detached(priority: .userInitiated) {
+            let reader = Task.detached(priority: .userInitiated) {
                 mediaStore.resolvedSnapshot(snapshot)
-            }.value
+            }
+            let value = await withTaskCancellationHandler {
+                await reader.value
+            } onCancel: {
+                reader.cancel()
+            }
             guard Task.isCancelled == false else { return }
             resolvedSnapshot = value
         }
@@ -429,6 +436,7 @@ struct SavedThreadDetailView: View {
     @ObservedObject private var blocklistStore = BlocklistStore.shared
     @Environment(\.readingPreferences) private var readingPreferences
     let snapshot: SavedThreadSnapshot
+    let unavailableMediaCount: Int
     @State private var selectedPost: SavedThreadPost?
 
     var body: some View {
@@ -449,7 +457,7 @@ struct SavedThreadDetailView: View {
     private var savedContent: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                Label(savedStatusText, systemImage: "internaldrive")
+                Label(savedStatusText, systemImage: unavailableMediaCount > 0 ? "exclamationmark.triangle" : "internaldrive")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -515,6 +523,9 @@ struct SavedThreadDetailView: View {
     private var savedStatusText: String {
         let time = snapshot.savedAt.formatted(date: .abbreviated, time: .shortened)
         let update = snapshot.newReplyCount > 0 ? "；线上新增\(snapshot.newReplyCount)条回复" : ""
+        if unavailableMediaCount > 0 {
+            return "保存于 \(time)；\(unavailableMediaCount) 个离线媒体文件缺失或损坏，请联网打开原帖重新保存\(update)"
+        }
         switch snapshot.effectiveMediaMode {
         case .textOnly:
             return "保存于 \(time)；媒体需联网加载\(update)"

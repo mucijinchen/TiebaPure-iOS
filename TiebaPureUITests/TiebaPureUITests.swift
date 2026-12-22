@@ -976,8 +976,16 @@ final class TiebaPureUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
         let insertEmoticon = app.buttons["content-composer-emoticon-image_emoticon1"]
         XCTAssertTrue(insertEmoticon.waitForExistence(timeout: 15))
-        XCTAssertTrue(waitForHittable(insertEmoticon, expected: true, timeout: 10))
-        insertEmoticon.tap()
+        // XCTest can report a visible cell in the bottom inset as non-hittable.
+        let frame = insertEmoticon.frame
+        let screen = app.frame
+        XCTAssertTrue(insertEmoticon.isEnabled)
+        XCTAssertFalse(frame.isEmpty)
+        XCTAssertTrue(screen.contains(frame))
+        app.coordinate(withNormalizedOffset: CGVector(
+            dx: (frame.midX - screen.minX) / screen.width,
+            dy: (frame.midY - screen.minY) / screen.height
+        )).tap()
         XCTAssertTrue(waitForValueContaining("#(呵呵)", on: bodyEditor, timeout: 5))
 
         let saveDraftButton = app.buttons["保存草稿"]
