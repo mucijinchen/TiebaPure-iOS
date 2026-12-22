@@ -1895,8 +1895,8 @@ final class TiebaPureUITests: XCTestCase {
         XCTAssertTrue(threadRows(in: app).firstMatch.waitForExistence(timeout: 20))
         let homeTabCoordinate = rootTabCoordinate("首页", in: app)
         for cycle in 1...5 {
-            scrollView.swipeUp()
-            scrollView.swipeUp()
+            scrollView.swipeUp(velocity: .slow)
+            scrollView.swipeUp(velocity: .slow)
             homeTabCoordinate.tap()
             let refreshedTitle = app.buttons["下拉刷新已更新"]
             XCTAssertTrue(refreshedTitle.waitForExistence(timeout: 5))
@@ -1948,7 +1948,7 @@ final class TiebaPureUITests: XCTestCase {
         tabCoordinate.tap()
         let indicator = app.descendants(matching: .any)["home-refresh-animation"]
         XCTAssertTrue(indicator.waitForExistence(timeout: 5), "首次重选应真正开始刷新")
-        app.swipeUp()
+        app.swipeUp(velocity: .slow)
         XCTAssertTrue(waitForHittable(firstTitle, expected: false, timeout: 3), "应先滚离列表顶部")
         XCTAssertTrue(indicator.exists, "复现必须发生在请求仍未结束时")
         tabCoordinate.tap()
