@@ -187,20 +187,30 @@ enum SavedThreadPolicy {
 }
 
 struct SavedThreadReplacementPreview: Equatable, Sendable {
-    // Ignore automatic reply checks, but detect re-saves even when counts match.
-    private let localVersions: [Int64: Date]
-    private let incomingIDs: Set<Int64>
+    // Keep value snapshots (including media manifests, never file bytes).
+    // Swift shares their arrays until mutation. Polling metadata is not a content change.
+    private let localVersions: [Int64: SavedThreadSnapshot]
+    private let incomingVersions: [Int64: SavedThreadSnapshot]
     let overwritten: Int
 
+    private static func versions(_ snapshots: [SavedThreadSnapshot]) -> [Int64: SavedThreadSnapshot] {
+        var result: [Int64: SavedThreadSnapshot] = [:]
+        for var snapshot in snapshots {
+            snapshot.latestCheckedAt = nil
+            snapshot.latestReplyCount = nil
+            result[snapshot.id] = snapshot
+        }
+        return result
+    }
+
     init(existing: [SavedThreadSnapshot], imported: [SavedThreadSnapshot]) {
-        let versions = Dictionary(existing.map { ($0.id, $0.savedAt) }, uniquingKeysWith: max)
-        localVersions = versions
-        incomingIDs = Set(imported.map(\.id))
-        overwritten = incomingIDs.intersection(versions.keys).count
+        localVersions = Self.versions(existing)
+        incomingVersions = Self.versions(imported)
+        overwritten = Set(incomingVersions.keys).intersection(localVersions.keys).count
     }
 
     var deleted: Int { localVersions.count - overwritten }
-    var added: Int { incomingIDs.count - overwritten }
+    var added: Int { incomingVersions.count - overwritten }
 
     var message: String {
         "替换预计删除 \(deleted) 个帖子，覆盖 \(overwritten) 个帖子，新增 \(added) 个帖子。删除或覆盖时，原有的离线媒体也会被移除。"
@@ -801,16 +811,19 @@ struct SavedThreadCaptureService {
         var knownPostIDs = Set([mainPost.id])
         appendUnique(firstPage.posts, to: &orderedPosts, knownIDs: &knownPostIDs)
 
+        var seenReplies = Set(Self.replyIDs(firstPage))
         if firstPage.totalPage > 1 {
             for pageNumber in 2...firstPage.totalPage {
                 try Task.checkCancellation()
                 let page = try await Self.checkedPage(
-                    number: pageNumber, threadID: threadID, total: firstPage.totalPage
+                    number: pageNumber, threadID: threadID, total: firstPage.totalPage,
+                    forumID: firstPage.forum.id, seenReplies: seenReplies
                 ) {
                     try await loadThreadPage(
                         account: account, threadID: threadID, page: pageNumber, forumID: firstPage.forum.id
                     )
                 }
+                seenReplies.formUnion(Self.replyIDs(page))
                 appendUnique(page.posts, to: &orderedPosts, knownIDs: &knownPostIDs)
             }
         }
@@ -846,9 +859,14 @@ struct SavedThreadCaptureService {
         ).validated()
     }
 
+    private static func replyIDs(_ page: ThreadPage) -> [UInt64] {
+        page.rawReplyIDs ?? page.posts.compactMap { $0.floor > 1 && $0.id > 0 ? $0.id : nil }
+    }
+
     // A missing floor can be legitimate. Use server pagination, not floor continuity.
     static func checkedPage(
         number: Int, threadID: Int64, total: Int? = nil,
+        forumID: Int64? = nil, seenReplies: Set<UInt64> = [],
         fetch: () async throws -> ThreadPage
     ) async throws -> ThreadPage {
         for attempt in 0...1 {
@@ -863,6 +881,9 @@ struct SavedThreadCaptureService {
                     throw SavedThreadError.incompleteThread
                 }
             }
+            if let forumID, page.forum.id > 0, page.forum.id != forumID { continue }
+            let replies = replyIDs(page)
+            if !replies.isEmpty && replies.allSatisfy(seenReplies.contains) { continue }
             if page.currentPage == number,
                number > 0, page.totalPage >= number, page.totalPage <= SavedThreadPolicy.maximumThreadPages,
                total == nil || total == page.totalPage,

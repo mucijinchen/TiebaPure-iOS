@@ -212,7 +212,8 @@ enum PostMapper {
             currentPage: Int(data.page.currentPage),
             totalPage: Int(data.page.totalPage),
             hasMore: data.page.currentPage < data.page.totalPage || data.page.hasMore_p != 0,
-            isCollected: data.thread.collectStatus != 0
+            isCollected: data.thread.collectStatus != 0,
+            rawReplyIDs: data.postList.compactMap { $0.floor > 1 && $0.id > 0 ? $0.id : nil }
         )
     }
 

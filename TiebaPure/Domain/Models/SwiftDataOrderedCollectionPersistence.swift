@@ -125,6 +125,7 @@ private actor BrowsingHistoryDatabaseActor {
             }
 
             if let existing = records.first(where: { $0.threadID == entry.threadID }) {
+                let entry = BrowsingHistoryPolicy.merging(entry, with: existing.entry)
                 existing.forumID = entry.forumID
                 existing.title = entry.title
                 existing.authorDisplayName = entry.authorDisplayName

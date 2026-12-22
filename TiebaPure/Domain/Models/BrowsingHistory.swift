@@ -72,6 +72,23 @@ enum BrowsingHistoryPolicy {
         )
     }
 
+    static func merging(_ entry: BrowsingHistoryEntry, with previous: BrowsingHistoryEntry) -> BrowsingHistoryEntry {
+        guard entry.threadID == previous.threadID else { return entry }
+        var result = entry
+        if (entry.authorID ?? 0) <= 0 { result.authorID = previous.authorID }
+        if result.authorID == previous.authorID, entry.authorDisplayName == "未知用户" {
+            result.authorDisplayName = previous.authorDisplayName
+        }
+        if (entry.forumID ?? 0) <= 0 { result.forumID = previous.forumID }
+        if result.forumID == previous.forumID {
+            if result.forumName == nil { result.forumName = previous.forumName }
+            if result.forumDisplayName == nil, result.forumName == previous.forumName {
+                result.forumDisplayName = previous.forumDisplayName
+            }
+        }
+        return result
+    }
+
     static func adding(
         _ entry: BrowsingHistoryEntry,
         to items: [BrowsingHistoryEntry],
@@ -80,7 +97,8 @@ enum BrowsingHistoryPolicy {
         let effectiveLimit = min(max(limit, 0), maximumStoredEntries)
         guard effectiveLimit > 0 else { return [] }
         var updated = items.filter { $0.threadID != entry.threadID }
-        updated.insert(entry, at: 0)
+        let latest = items.first { $0.threadID == entry.threadID }.map { merging(entry, with: $0) } ?? entry
+        updated.insert(latest, at: 0)
         return Array(updated.prefix(effectiveLimit))
     }
 

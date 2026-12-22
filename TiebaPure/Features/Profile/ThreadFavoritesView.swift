@@ -220,7 +220,7 @@ struct ThreadFavoritesView: View {
             ReaderStateScrollView(refresh: { await reload() }) {
                 VStack {
                     ReaderStateView.error(message: errorMessage) {
-                        Task { await loadMore() }
+                        Task { await loadMore(retrying: true) }
                     }
                     continuationButton
                 }
@@ -325,7 +325,7 @@ struct ThreadFavoritesView: View {
                 .accessibilityLabel("正在加载更多收藏")
         } else if let errorMessage = loader.errorMessage {
             InlineLoadErrorView(message: errorMessage) {
-                Task { await loadMore() }
+                Task { await loadMore(retrying: true) }
             }
             continuationButton
         } else if loader.canLoadMore {
@@ -460,9 +460,9 @@ struct ThreadFavoritesView: View {
         await reloadAfterPendingFavoriteWrites(account: account)
     }
 
-    private func loadMore() async {
+    private func loadMore(retrying: Bool = false) async {
         guard pendingRemoteRemovalThreadIDs.isEmpty else { return }
-        await loader.loadMore(account: account, api: environment.api)
+        await loader.loadMore(account: account, api: environment.api, retrying: retrying)
         loader.remove(threadIDs: pendingRemoteRemovalThreadIDs)
     }
 

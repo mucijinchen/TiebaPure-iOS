@@ -33,6 +33,12 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(select_tests("composer,forum,posting").count(sent), 1)
         self.assertNotIn(sent, selection("Core/UI/ShortPullRefresh"))
 
+    def test_reply_navigation_selects_floor_reply(self):
+        for name in ("ThreadDetailView", "ContentSubmissionCoordinator", "ContentComposerPresentation"):
+            groups = affected_tests.feature_groups(f"TiebaPure/{name}.swift", [])
+            self.assertIn("floorReply", groups)
+        self.assertNotIn("floorReply", affected_tests.feature_groups("TiebaPure/Thread/PostRow.swift", []))
+
     def test_core_changes_exercise_the_implementation(self):
         expectations = {
             "Features/Voice/VoicePlaybackCoordinator": ["VoicePlaybackCoordinatorTests/testLateFirstResponseCannotReplaceSecondVoice",

@@ -98,6 +98,21 @@ final class CrossVersionStateRegressionTests: XCTestCase,
         defaults.removePersistentDomain(forName: suiteName)
     }
 
+    func testCachedForumCannotUndoConfirmedRename() throws {
+        let store = ForumThreadSortPreferenceStore(defaults: try makeScratchDefaults())
+        let cached = FixtureTiebaAPI.forum
+        var fresh = cached
+        fresh.name = "新吧名"
+        store.select(.publishTime, for: cached)
+        store.confirmIdentity(fresh)
+        XCTAssertEqual(store.selection(for: cached), .publishTime)
+        var oldLink = cached
+        oldLink.id = 0
+        fresh.id = 0
+        XCTAssertEqual(store.selection(for: oldLink), .replyTime)
+        XCTAssertEqual(store.selection(for: fresh), .publishTime)
+    }
+
     func testNameOnlySortBindsToKnownIDBeforeRename() throws {
         let store = ForumThreadSortPreferenceStore(defaults: try makeScratchDefaults())
         var original = FixtureTiebaAPI.forum
@@ -105,7 +120,9 @@ final class CrossVersionStateRegressionTests: XCTestCase,
         link.id = 0
         store.select(.publishTime, for: link)
         XCTAssertEqual(store.selection(for: original), .publishTime)
+        store.confirmIdentity(original)
         original.name = "更名后的原名"
+        store.confirmIdentity(original)
         XCTAssertEqual(store.selection(for: original), .publishTime)
         XCTAssertEqual(store.selection(for: link), .replyTime)
     }
@@ -119,6 +136,7 @@ final class CrossVersionStateRegressionTests: XCTestCase,
         var old = renamed
         old.id = 0
         renamed.name = existing.name
+        store.confirmIdentity(renamed)
         XCTAssertEqual(store.selection(for: renamed), .publishTime)
         XCTAssertEqual(store.selection(for: old), .replyTime)
         store.select(.publishTime, for: renamed)
@@ -136,6 +154,7 @@ final class CrossVersionStateRegressionTests: XCTestCase,
         oldLink.id = 0
         store.select(.publishTime, for: renamed)
         renamed.name = "新名称"
+        store.confirmIdentity(renamed)
         XCTAssertEqual(store.selection(for: renamed), .publishTime)
         XCTAssertEqual(store.selection(for: oldLink), .replyTime)
         var link = renamed

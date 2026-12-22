@@ -521,10 +521,14 @@ struct UserProfileView: View {
 
     private var blockToggleButton: some View {
         Button {
-            blocklistStore.toggleUser(
+            let wasBlocked = isTargetUserBlocked
+            let stillBlocked = blocklistStore.toggleUser(
                 id: blockTargetUser.id,
                 displayName: blockTargetUser.displayNameResolved
             )
+            if wasBlocked, stillBlocked, blockTargetUser.id <= 0 {
+                userActionError = "暂时无法确认用户 ID，请在屏蔽设置中核对同名账号。"
+            }
         } label: {
             if isTargetUserBlocked {
                 Label("取消屏蔽", systemImage: "eye")

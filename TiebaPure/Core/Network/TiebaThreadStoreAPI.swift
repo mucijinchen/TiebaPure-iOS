@@ -191,7 +191,7 @@ struct ThreadStoreListResponseDTO: Decodable {
             let rows = try container.decode([Row].self, forKey: .threadList)
             hadRows = !rows.isEmpty
             threadList = rows.compactMap(\.thread)
-            hasMore = container.storeFlexibleInt(forKey: .hasMore) != 0
+            hasMore = try container.storeStatus(forKey: .hasMore) != 0
         }
     }
 
@@ -209,7 +209,7 @@ struct ThreadStoreListResponseDTO: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        errorCode = container.storeFlexibleInt(forKey: .errorCode)
+        errorCode = try container.storeStatus(forKey: .errorCode)
         errorMessage = container.storeStringIfPresent(forKey: .errorMessage) ?? ""
         let data = errorCode == 0 ? try container.decode(DataDTO.self, forKey: .data) : nil
         hadRows = data?.hadRows ?? false
@@ -296,6 +296,15 @@ private extension KeyedDecodingContainer {
         if let value = try? decodeIfPresent(String.self, forKey: key) { return value }
         if let value = try? decodeIfPresent(Int64.self, forKey: key) { return String(value) }
         return nil
+    }
+
+    // Older responses omit flags. A present but unreadable status is not success.
+    func storeStatus(forKey key: Key) throws -> Int {
+        guard contains(key) else { return 0 }
+        if let value = try? decode(Int.self, forKey: key) { return value }
+        if let value = try? decode(Bool.self, forKey: key) { return value ? 1 : 0 }
+        if let text = try? decode(String.self, forKey: key), let value = Int(text) { return value }
+        throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "无法解析收藏状态")
     }
 
     func storeFlexibleInt(forKey key: Key) -> Int {

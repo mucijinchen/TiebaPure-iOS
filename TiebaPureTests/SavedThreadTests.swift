@@ -50,6 +50,36 @@ final class SavedThreadTests: XCTestCase {
         XCTAssertTrue(store.updateCandidates(automatic: true).isEmpty)
     }
 
+    func testCaptureRejectsRepeatedRepliesAndWrongForumButAllowsFilteredPages() async throws {
+        let snapshot = try await capturedSnapshot()
+        var page = ThreadPage(thread: snapshot.thread, forum: snapshot.forum,
+                              mainPost: snapshot.mainPost?.post, posts: [],
+                              currentPage: 2, totalPage: 2, hasMore: false)
+        let forumID = snapshot.forum.id
+        for wrongForum in [false, true] {
+            page.rawReplyIDs = wrongForum ? [9] : [7, 8]
+            page.forum.id = wrongForum ? forumID + 1 : forumID
+            var calls = 0
+            do {
+                _ = try await SavedThreadCaptureService.checkedPage(
+                    number: 2, threadID: snapshot.id, total: 2, forumID: forumID, seenReplies: [7, 8]
+                ) { calls += 1; return page }
+                XCTFail("异常页不能替换快照")
+            } catch let error as SavedThreadError {
+                XCTAssertEqual(error, .inconsistentPagination)
+                XCTAssertEqual(calls, 2)
+            }
+        }
+        page.forum.id = forumID
+        for ids: [UInt64] in [[], [8, 9]] {
+            page.rawReplyIDs = ids
+            let accepted = try await SavedThreadCaptureService.checkedPage(
+                number: 2, threadID: snapshot.id, total: 2, forumID: forumID, seenReplies: [7, 8]
+            ) { page }
+            XCTAssertEqual(accepted, page)
+        }
+    }
+
     func testCaptureRetriesWrongPageAndRejectsConflictingEndMarker() async throws {
         let snapshot = try await capturedSnapshot()
         let good = ThreadPage(thread: snapshot.thread, forum: snapshot.forum,
@@ -552,6 +582,28 @@ final class SavedThreadTests: XCTestCase {
         let saved = SavedThreadStore(baseDirectoryURL: directory)
         XCTAssertEqual(Set(saved.entries.map(\.id)), Set(imported.map(\.id)))
         XCTAssertEqual(saved.snapshot(threadID: base.id)?.thread.title, older.thread.title)
+    }
+
+    func testReplacementRejectsChangedContentWithIdenticalSaveTime() async throws {
+        let directory = try makeTemporaryDirectory()
+        let store = SavedThreadStore(baseDirectoryURL: directory)
+        let original = try await capturedSnapshot()
+        try store.save(original)
+        let preview = SavedThreadReplacementPreview(existing: store.entries, imported: [original])
+        var changed = original
+        changed.thread.title = "同一时间保存的新内容"
+        XCTAssertNotEqual(preview, SavedThreadReplacementPreview(existing: store.entries, imported: [changed]))
+        try store.save(changed)
+        do {
+            try await store.importBackupWithoutBlocking(
+                snapshots: [original], mediaFiles: [:], replacingExisting: true, expectedReplacement: preview
+            )
+            XCTFail("保存时间相同也不能覆盖预览后改变的内容")
+        } catch {
+            XCTAssertEqual(error as? SavedThreadError, .replacementPreviewChanged)
+        }
+        let reopened = SavedThreadStore(baseDirectoryURL: directory)
+        XCTAssertEqual(reopened.snapshot(threadID: original.id)?.thread.title, changed.thread.title)
     }
 
     func testReplacementRejectsStalePreviewEvenWhenCountsMatch() async throws {

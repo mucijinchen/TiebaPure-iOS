@@ -811,6 +811,23 @@ final class ContentFilterTests: XCTestCase {
     }
 
     @MainActor
+    func testManualRulesKeepIndependentUserAndForumIDs() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = BlocklistStore(defaults: defaults, key: "rules", publishSnapshot: { _ in })
+        store.addForum(id: 88, named: "Swift")
+        store.addForum(named: "swift")
+        store.reload()
+        XCTAssertEqual(store.entries(of: .forum).count, 2)
+        store.remove(try XCTUnwrap(store.entries(of: .forum).first { $0.forumID == nil }))
+        XCTAssertTrue(BlocklistSnapshot(entries: store.entries).blocksForum(id: 88, names: []))
+        for id: Int64 in [101, 202] { store.addUser(id: id, displayName: "小林") }
+        store.toggleUser(id: 0, displayName: "小林")
+        XCTAssertEqual(Set(store.entries(of: .user).compactMap(\.userID)), [101, 202])
+    }
+
+    @MainActor
     func testSameNicknameDoesNotMatchOrRemoveAnotherUserID() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

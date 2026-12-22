@@ -49,6 +49,12 @@ final class SwiftDataOrderedCollectionPersistenceTests: XCTestCase {
         let second = makeBrowsingEntry(threadID: 2, visitedAt: 2)
 
         _ = try await writer.upsert(first, limit: 10)
+        var incomplete = first
+        incomplete.authorID = nil
+        incomplete.forumID = nil
+        incomplete.forumName = nil
+        incomplete.forumDisplayName = nil
+        _ = try await writer.upsert(incomplete, limit: 10)
         let committed = try await writer.upsert(second, limit: 10)
         XCTAssertEqual(committed.map(\.threadID), [2, 1])
 

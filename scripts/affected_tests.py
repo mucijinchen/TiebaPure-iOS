@@ -19,6 +19,7 @@ RULES = {
     "split": r"/ReaderSplitLayout\.",
     "forum": r"/Forum(List|Hub)?/|/(Forum|ForumMapper|ForumThreadCategory|RecentForum)\.|FrsPage",
     "sign": r"/(Tieba)?ForumSign",
+    "floorReply": r"/(ThreadDetailView|ContentComposerPresentation)\.|/(Tieba)?ContentSubmission",
     "thread": r"/Thread/|/(Post|ContentBlock|PostMapper|ThreadMapper|ReaderCard|ReaderStateView|OwnThreadMutationState)\.|Pb(Page|Floor)",
     "search": r"/Search/|/(TiebaSearchAPI|SearchHistory|SearchResult)\.",
     "messages": r"/Messages/|/TiebaMessageAPI\.",

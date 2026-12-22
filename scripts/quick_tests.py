@@ -75,6 +75,9 @@ GROUPS = {
         "TiebaPureTests/ForumSignTests/testSignFieldsCarryCredentialsForumAndTBS",
         "TiebaPureTests/ForumSignTests/testAlreadySignedCodeIsAnOutcomeNotAFailure",
     ],
+    "floorReply": [
+        "TiebaPureUITests/TiebaPureUITests/testLoggedInUserCanReplyToFloorAndReturnsToUpdatedSubpostList",
+    ],
     "thread": [
         "TiebaPureTests/ThreadPageMainPostPolicyTests/testLaterPageKeepsAlreadyLoadedMainPost",
         "TiebaPureTests/ContentMappingTests/testThreadPageKeepsFirstFloorPostAsMainPost",

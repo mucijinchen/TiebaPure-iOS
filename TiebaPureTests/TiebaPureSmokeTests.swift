@@ -931,6 +931,21 @@ final class TiebaPureSmokeTests: XCTestCase {
         )
     }
 
+    func testHistoryMergesMissingIDsWithoutCombiningConflictingIdentities() {
+        let original = BrowsingHistoryEntry(threadID: 10, forumID: 88, title: "原帖",
+                                            authorDisplayName: "小林", forumDisplayName: "Swift吧",
+                                            forumName: "Swift", authorID: 202, visitedAt: Date())
+        var revisit = BrowsingHistoryEntry(threadID: 10, title: "更新", authorDisplayName: "小林", visitedAt: Date())
+        let merged = BrowsingHistoryPolicy.adding(revisit, to: [original], limit: 10)
+        XCTAssertEqual(merged.first?.authorID, 202)
+        XCTAssertEqual(merged.first?.forumID, 88)
+        XCTAssertEqual(merged.first?.forumName, "Swift")
+        XCTAssertEqual(merged.first?.title, "更新")
+        revisit.authorID = 101
+        revisit.forumID = 99
+        XCTAssertEqual(BrowsingHistoryPolicy.adding(revisit, to: [original], limit: 10), [revisit])
+    }
+
     func testHistoryUsesRawForumAndAuthorIDWithoutGuessingAmbiguousLegacyNames() throws {
         let rules = BlocklistSnapshot(entries: [
             BlocklistEntry(kind: .forum, value: "网吧", userID: nil, literalForumName: true),

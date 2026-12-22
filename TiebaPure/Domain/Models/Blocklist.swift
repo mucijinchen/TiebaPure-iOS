@@ -266,10 +266,13 @@ final class BlocklistStore: ObservableObject {
 
     @discardableResult
     func toggleUser(id: Int64, displayName: String) -> Bool {
-        let matches = matchingUserEntryIDs(id: id, displayName: displayName)
+        let matches = matchingUserEntryIDs(id: id, displayName: displayName, forRemoval: true)
+        if id <= 0, matches.isEmpty, isUserBlocked(id: id, displayName: displayName) {
+            return true
+        }
         guard matches.isEmpty else {
             remove(ids: matches)
-            return false
+            return isUserBlocked(id: id, displayName: displayName)
         }
         add(BlocklistEntry(kind: .user, value: displayName, userID: id > 0 ? id : nil))
         return isUserBlocked(id: id, displayName: displayName)
@@ -294,30 +297,17 @@ final class BlocklistStore: ObservableObject {
 
     private func add(_ entry: BlocklistEntry) {
         guard let entry = BlocklistPolicy.normalized(entry) else { return }
-        var updated = entries.filter { existing in
-            if existing.id == entry.id { return false }
-            guard entry.kind == .forum,
-                  existing.kind == .forum else { return true }
-            if let forumID = entry.forumID,
-               let existingForumID = existing.forumID,
-               forumID > 0, existingForumID > 0 {
-                return forumID != existingForumID
-            }
-            guard let forumName = entry.forumNameForMatching,
-                  let existingForumName = existing.forumNameForMatching else {
-                return true
-            }
-            return forumName != existingForumName
-        }
+        // ID rules and manual name rules have independent lifetimes.
+        var updated = entries.filter { $0.id != entry.id }
         updated.insert(entry, at: 0)
         persist(BlocklistPolicy.sanitized(updated, limitPerKind: limitPerKind))
     }
 
-    private func matchingUserEntryIDs(id: Int64, displayName: String) -> Set<String> {
+    private func matchingUserEntryIDs(id: Int64, displayName: String, forRemoval: Bool = false) -> Set<String> {
         let normalizedName = TiebaUserName.normalized(displayName)
         return Set(entries.compactMap { entry -> String? in
             guard entry.kind == .user else { return nil }
-            if let userID = entry.userID, userID > 0, id > 0 {
+            if let userID = entry.userID, userID > 0, id > 0 || forRemoval {
                 return userID == id ? entry.id : nil
             }
             guard normalizedName.isEmpty == false else { return nil }

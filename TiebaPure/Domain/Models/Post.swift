@@ -14,6 +14,8 @@ struct ThreadPage: Equatable, Sendable {
     /// Whether the signed-in account has this thread collected, as reported by
     /// the thread page itself — the collection lives on the account only.
     var isCollected: Bool = false
+    // Capture checks the server page before local visibility rules remove replies.
+    var rawReplyIDs: [UInt64]?
 }
 
 struct ThreadMainPostFallback: Equatable, Hashable, Sendable {

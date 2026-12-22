@@ -298,15 +298,14 @@ struct ThreadDetailView: View {
         alertContent
             .sheet(item: $composerRoute, onDismiss: handleComposerDismissed) { route in
                 if let account {
-                    let presentationGeneration = contentNavigationGeneration
                     ContentComposerPresentation(
                         account: account,
                         target: route.target,
-                        onDismiss: { composerRoute = nil },
+                        onDismiss: { if composerRoute?.id == route.id { composerRoute = nil } },
                         onSent: { receipt in
                             guard self.account?.sessionIdentity == account.sessionIdentity,
                                   composerRoute?.id == route.id,
-                                  presentationGeneration == contentNavigationGeneration else { return }
+                                  route.navigationGeneration == contentNavigationGeneration else { return }
                             pendingSubmissionReceipt = receipt
                             pendingSubmissionTarget = route.target
                             pendingSubmissionAccount = account
@@ -1057,7 +1056,8 @@ struct ThreadDetailView: View {
         }
         cancelContentNavigation()
         composerRoute = ContentComposerRoute(
-            target: .threadReply(thread: page.thread, forum: resolvedForum)
+            target: .threadReply(thread: page.thread, forum: resolvedForum),
+            navigationGeneration: contentNavigationGeneration
         )
     }
 
@@ -1080,7 +1080,8 @@ struct ThreadDetailView: View {
         }
         cancelContentNavigation()
         composerRoute = ContentComposerRoute(
-            target: .postReply(thread: page.thread, forum: resolvedForum, post: post)
+            target: .postReply(thread: page.thread, forum: resolvedForum, post: post),
+            navigationGeneration: contentNavigationGeneration
         )
     }
 
@@ -1137,6 +1138,8 @@ struct ThreadDetailView: View {
                     ?? threadPage?.mainPost.flatMap({ $0.id == parentPostID ? $0 : nil }) {
                     pendingSubpostInitialID = receipt.postID.flatMap { $0 > 0 ? $0 : nil }
                     selectedSubpostPost = parent
+                } else {
+                    contentActionError = "回复已发送，暂时无法定位原楼层，请刷新帖子查看。"
                 }
             case .newThread, .subpostReply:
                 await reload()
@@ -1998,6 +2001,7 @@ struct ThreadDetailView: View {
             }
             threadPage = visiblePage
             if requestedPage == 1 {
+                ForumThreadSortPreferenceStore().confirmIdentity(visiblePage.forum)
                 posts = visiblePage.posts
                 pendingInitialPostID = nil
                 // The thread page reports whether this account collected the
@@ -3015,15 +3019,14 @@ private struct SubpostListSheet: View {
                 }
                 .sheet(item: $composerRoute, onDismiss: handleComposerDismissed) { route in
                     if let account {
-                        let presentationGeneration = submissionReloadGeneration
                         ContentComposerPresentation(
                             account: account,
                             target: route.target,
-                            onDismiss: { composerRoute = nil },
+                            onDismiss: { if composerRoute?.id == route.id { composerRoute = nil } },
                             onSent: { receipt in
                                 guard self.account?.sessionIdentity == account.sessionIdentity,
                                       composerRoute?.id == route.id,
-                                      presentationGeneration == submissionReloadGeneration else { return }
+                                      route.navigationGeneration == submissionReloadGeneration else { return }
                                 pendingSubmittedSubpostID = receipt.postID
                                 hasPendingSubmission = true
                                 pendingSubmissionAccount = account
@@ -3133,7 +3136,8 @@ private struct SubpostListSheet: View {
         }
         cancelSubmissionReload()
         composerRoute = ContentComposerRoute(
-            target: .postReply(thread: thread, forum: forum, post: post)
+            target: .postReply(thread: thread, forum: forum, post: post),
+            navigationGeneration: submissionReloadGeneration
         )
     }
 
@@ -3153,7 +3157,8 @@ private struct SubpostListSheet: View {
                 forum: forum,
                 parentPost: post,
                 subpost: subpost
-            )
+            ),
+            navigationGeneration: submissionReloadGeneration
         )
     }
 

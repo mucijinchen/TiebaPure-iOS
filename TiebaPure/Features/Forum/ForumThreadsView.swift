@@ -637,6 +637,13 @@ struct ForumThreadsView: View {
                   requestKey == activeRequestKey,
                   requestedSession == account?.sessionIdentity,
                   requestKey.category == selectedCategory else { return }
+            if requestedPage == 1, forum.id > 0 {
+                let matches = next.compactMap(\.forumRoute).filter { $0.id == forum.id }
+                if let current = matches.first,
+                   matches.allSatisfy({ TiebaForumName.literal($0.name) == TiebaForumName.literal(current.name) }) {
+                    sortPreferenceStore.confirmIdentity(current)
+                }
+            }
             let visibleNext = PageItems.unseen(
                 next.filter(TiebaContentFilter.shouldKeep(thread:)),
                 excluding: requestedPage == 1 ? [] : threads

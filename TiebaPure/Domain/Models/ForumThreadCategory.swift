@@ -113,11 +113,6 @@ struct ForumThreadSortPreferenceStore {
         let forumKey = Self.preferenceKey(for: forum)
         let name = Self.nameKey(for: forum)
         let owner = name.flatMap { preferences["owner:" + $0] }
-        if forum.id > 0, let name, owner != nil {
-            let previous = preferences
-            Self.removeAliases(of: forumKey, except: name, from: &preferences)
-            if preferences != previous { persist(preferences) }
-        }
         let fallback = owner == nil || owner == forumKey ? name : nil
         guard let rawValue = preferences[forumKey] ?? fallback.flatMap({ preferences[$0] }) else {
             return .replyTime
@@ -132,15 +127,16 @@ struct ForumThreadSortPreferenceStore {
             persist(preferences)
             return .replyTime
         }
-        // Bind legacy name-only preferences once a stable ID is available.
-        if forum.id > 0, let name, owner == nil {
-            Self.removeAliases(of: forumKey, from: &preferences)
-            preferences[forumKey] = rawValue
-            preferences[name] = rawValue
-            preferences["owner:" + name] = forumKey
-            persist(preferences)
-        }
         return category
+    }
+
+    // Cached navigation routes may still contain a forum's former name.
+    // Only a fresh response can move an existing name binding.
+    func confirmIdentity(_ forum: Forum) {
+        guard forum.id > 0, !TiebaForumName.literal(forum.name).isEmpty else { return }
+        let category = selection(for: forum)
+        guard category != .replyTime else { return }
+        select(category, for: forum)
     }
 
     func select(_ category: ForumThreadCategory, for forum: Forum) {
@@ -149,6 +145,7 @@ struct ForumThreadSortPreferenceStore {
         var preferences = loadPreferences()
         let forumKey = Self.preferenceKey(for: forum)
         let value = category == .replyTime ? nil : category.rawValue
+        let previous = preferences
         preferences[forumKey] = value
         if let name = Self.nameKey(for: forum) {
             let alias = "owner:" + name
@@ -164,13 +161,12 @@ struct ForumThreadSortPreferenceStore {
                 if value == nil { Self.removeAliases(of: owner, from: &preferences) }
             }
         }
-        persist(preferences)
+        if preferences != previous { persist(preferences) }
     }
 
-    private static func removeAliases(of id: String, except retained: String? = nil, from preferences: inout [String: String]) {
+    private static func removeAliases(of id: String, from preferences: inout [String: String]) {
         let aliases = preferences.keys.filter { $0.hasPrefix("owner:name:") && preferences[$0] == id }
         for alias in aliases {
-            if let retained, alias == "owner:" + retained { continue }
             preferences.removeValue(forKey: alias)
             preferences.removeValue(forKey: String(alias.dropFirst("owner:".count)))
         }

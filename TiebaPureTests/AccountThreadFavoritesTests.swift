@@ -41,6 +41,38 @@ final class AccountThreadFavoritesTests: XCTestCase {
         XCTAssertEqual(loader.favorites.map(\.threadID), [789, 790])
     }
 
+    @MainActor
+    func testMalformedStatusPreservesFavoritesAndRepeatedPagesPause() async throws {
+        struct Pages: AccountThreadFavoritesProviding {
+            var status = "0"
+            var more = "1"
+            func accountThreadFavorites(account: Account, page: Int) async throws -> AccountThreadFavoritesPage {
+                let rows = page == 1 ? #"[{"tid":20}]"# : #"[{"tid":20,"title":"完整","author":{"id":42}}]"#
+                let json = #"{"error_code":\#(status),"data":{"thread_list":\#(rows),"has_more":\#(more)}}"#
+                return try JSONDecoder().decode(ThreadStoreListResponseDTO.self, from: Data(json.utf8)).page(number: page)
+            }
+        }
+        let loader = AccountThreadFavoritesLoader()
+        await loader.reload(account: account, api: Pages())
+        for api in [Pages(status: #""bad""#), Pages(more: "null"), Pages(more: #""oops""#)] {
+            await loader.reload(account: account, api: api)
+            XCTAssertNotNil(loader.errorMessage)
+            XCTAssertEqual(loader.favorites.map(\.threadID), [20])
+        }
+        await loader.reload(account: account, api: Pages())
+        for _ in 0..<3 { await loader.loadMore(account: account, api: Pages()) }
+        XCTAssertEqual(loader.favorites.count, 1)
+        XCTAssertEqual(loader.favorites.first?.authorID, 42)
+        XCTAssertEqual(loader.favorites.first?.title, "完整")
+        XCTAssertEqual(loader.continuationPage, 5)
+        XCTAssertNotNil(loader.errorMessage)
+        await loader.loadMore(account: account, api: Pages())
+        XCTAssertEqual(loader.continuationPage, 5)
+        await loader.loadMore(account: account, api: Pages(more: "0"), retrying: true)
+        XCTAssertNil(loader.errorMessage)
+        XCTAssertFalse(loader.canLoadMore)
+    }
+
     func testMalformedFavoritesKeepGoodRowsAndBoundEmptyPageRetries() async throws {
         func decode(_ rows: String, more: Int, page: Int) throws -> AccountThreadFavoritesPage {
             let json = #"{"error_code":0,"data":{"thread_list":\#(rows),"has_more":\#(more)}}"#
@@ -87,7 +119,10 @@ final class AccountThreadFavoritesTests: XCTestCase {
         let first = AccountThreadFavorite(threadID: 1, forumID: 2, forumName: "吧", title: "A", authorDisplayName: "作者", replyCount: 0)
         var second = first
         second.threadID = 2
-        let page = [first, first, second, second]
+        var placeholder = first
+        placeholder.title = "帖子 1"
+        placeholder.authorDisplayName = "未知用户"
+        let page = [placeholder, first, second, second]
         XCTAssertEqual(AccountThreadFavoritesLoader.uniquePage(page, after: []), [first, second])
         XCTAssertEqual(AccountThreadFavoritesLoader.uniquePage(page, after: [first]), [second])
     }

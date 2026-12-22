@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentComposerRoute: Identifiable, Equatable {
     let id = UUID()
     var target: ContentSubmissionTarget
+    var navigationGeneration: Int = 0
 }
 
 enum ContentSubmissionRiskPolicy {

@@ -14,6 +14,7 @@ final class AccountThreadFavoritesLoader: ObservableObject {
     }
 
     @Published private(set) var continuationPage: Int?
+    private var repeatedPages = 0
     private var nextPage = 1
     private var replacingOnSuccess = true
     private var hasMore = true
@@ -24,6 +25,7 @@ final class AccountThreadFavoritesLoader: ObservableObject {
 
     func reload(account: Account?, api: any AccountThreadFavoritesProviding) async {
         cancel()
+        repeatedPages = 0
         nextPage = 1
         replacingOnSuccess = true
         hasMore = true
@@ -34,7 +36,8 @@ final class AccountThreadFavoritesLoader: ObservableObject {
         await loadMore(account: account, api: api, generation: generation)
     }
 
-    func loadMore(account: Account?, api: any AccountThreadFavoritesProviding) async {
+    func loadMore(account: Account?, api: any AccountThreadFavoritesProviding, retrying: Bool = false) async {
+        guard errorMessage == nil || retrying else { return }
         await loadMore(account: account, api: api, generation: generation)
     }
 
@@ -56,6 +59,7 @@ final class AccountThreadFavoritesLoader: ObservableObject {
     func reset() {
         cancel()
         favorites = []
+        repeatedPages = 0
         nextPage = 1
         replacingOnSuccess = true
         hasMore = true
@@ -64,8 +68,38 @@ final class AccountThreadFavoritesLoader: ObservableObject {
     }
 
     nonisolated static func uniquePage(_ incoming: [AccountThreadFavorite], after previous: [AccountThreadFavorite]) -> [AccountThreadFavorite] {
-        var seen = Set(previous.map(\.threadID))
-        return incoming.filter { seen.insert($0.threadID).inserted }
+        Array(mergedPage(incoming, after: previous).dropFirst(previous.count))
+    }
+
+    nonisolated static func mergedPage(
+        _ incoming: [AccountThreadFavorite], after previous: [AccountThreadFavorite]
+    ) -> [AccountThreadFavorite] {
+        var rows = previous
+        var indices = Dictionary(previous.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: min)
+        for item in incoming {
+            guard let index = indices[item.id] else {
+                indices[item.id] = rows.count
+                rows.append(item)
+                continue
+            }
+            var row = rows[index]
+            if row.title.isEmpty || row.title == "帖子 \(row.id)" { row.title = item.title }
+            if row.authorID <= 0 || row.authorID == item.authorID || item.authorID <= 0 {
+                if row.authorID <= 0, item.authorID > 0 { row.authorID = item.authorID }
+                if row.authorDisplayName.isEmpty || row.authorDisplayName == "未知用户" {
+                    row.authorDisplayName = item.authorDisplayName
+                }
+            }
+            if row.forumID <= 0 { row.forumID = item.forumID }
+            if row.forumName.isEmpty, item.forumID <= 0 || row.forumID == item.forumID {
+                row.forumName = item.forumName
+            }
+            row.markedPostID = row.markedPostID ?? item.markedPostID
+            row.lastReplyAt = row.lastReplyAt ?? item.lastReplyAt
+            row.replyCount = max(row.replyCount, item.replyCount)
+            rows[index] = row
+        }
+        return rows
     }
 
     nonisolated static func usablePage(
@@ -85,7 +119,7 @@ final class AccountThreadFavoritesLoader: ObservableObject {
     func continueAfterUnreadablePages(account: Account?, api: any AccountThreadFavoritesProviding) async {
         guard let account, !isLoading, let continuationPage else { return }
         nextPage = continuationPage
-        await loadMore(account: account, api: api)
+        await loadMore(account: account, api: api, retrying: true)
     }
 
     private func loadMore(
@@ -118,15 +152,20 @@ final class AccountThreadFavoritesLoader: ObservableObject {
                 favorites = Self.uniquePage(page.favorites, after: [])
                 replacingOnSuccess = false
             } else {
-                let additions = Self.uniquePage(page.favorites, after: favorites)
-                favorites.append(contentsOf: additions)
+                let merged = Self.mergedPage(page.favorites, after: favorites)
+                repeatedPages = merged.count == favorites.count && page.hasMore ? repeatedPages + 1 : 0
+                if merged != favorites { favorites = merged }
+                if repeatedPages >= 3 {
+                    repeatedPages = 0
+                    throw PageLimit(resumeAt: page.currentPage + 1)
+                }
             }
             hasMore = page.hasMore && page.favorites.isEmpty == false
             nextPage = page.currentPage + 1
         } catch let limit as PageLimit {
             guard requestGeneration == generation else { return }
             continuationPage = limit.resumeAt
-            errorMessage = "连续多页收藏无法读取，可重试或跳过这些页。"
+            errorMessage = "连续多页收藏重复或无法读取，可重试或跳过这些页。"
         } catch is CancellationError {
             guard requestGeneration == generation else { return }
             loadTask = nil
