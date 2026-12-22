@@ -13,6 +13,26 @@ from quick_tests import GROUPS, select_tests
 
 
 class RuleTests(unittest.TestCase):
+    def test_home_and_submission_routes_select_slow_ui_scenarios_without_test_edits(self):
+        def selection(path):
+            groups = affected_tests.feature_groups("TiebaPure/" + path + ".swift", [])
+            return select_tests(",".join(groups))
+
+        prefix = "TiebaPureUITests/TiebaPureUITests/"
+        for path in ("Features/Home/HomeView", "Core/UI/ShortPullRefresh", "App/RootView"):
+            tests = selection(path)
+            for name in ("testHomeTabReselectDuringInFlightRefreshReturnsToTop",
+                         "testHomeTabReselectWithNormalAnimations",
+                         "testHomePaginationKeepsReadingPositionAcrossFiveRows",
+                         "testHomeReloadsAfterReturningThroughInactivePhase"):
+                self.assertIn(prefix + name, tests, path)
+        sent = prefix + "testSlowSubmissionLocksEditingAndOpensNewThreadBeforeForumReload"
+        for path in ("Features/Forum/ForumThreadsView", "Features/Compose/ContentComposerView",
+                     "Core/Network/TiebaContentSubmission"):
+            self.assertIn(sent, selection(path), path)
+        self.assertEqual(select_tests("composer,forum,posting").count(sent), 1)
+        self.assertNotIn(sent, selection("Core/UI/ShortPullRefresh"))
+
     def test_core_changes_exercise_the_implementation(self):
         expectations = {
             "Features/Voice/VoicePlaybackCoordinator": ["VoicePlaybackCoordinatorTests/testLateFirstResponseCannotReplaceSecondVoice",
@@ -118,6 +138,34 @@ class RangeTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "fixture")
 
+    def test_build_check_compares_releases_not_individual_commits(self):
+        def settings(version, build):
+            self.project.write_text((f"MARKETING_VERSION: {version}\nCURRENT_PROJECT_VERSION: {build}\n") * 2)
+
+        settings("1.4.20", 64)
+        self.commit()
+        self.git("tag", "v1.4.20")
+        settings("1.4.21", 65)
+        self.commit()
+        self.git("tag", "v1.4.21-rc.1")
+        self.saved.write_text("let count = 3")
+        self.commit()
+        release.check_build_range("HEAD^", "HEAD")
+        self.git("tag", "v1.4.21")
+        release.check_build_range("v1.4.20", "HEAD")
+        Path("README.md").write_text("说明")
+        self.commit()
+        release.check_build_range("v1.4.20", "HEAD")
+        self.saved.write_text("let count = 4")
+        self.commit()
+        with self.assertRaisesRegex(ValueError, "升级"):
+            release.check_build_range("v1.4.20", "HEAD")
+        for version, build in [("1.4.22", 65), ("1.4.21", 66)]:
+            settings(version, build)
+            self.commit()
+            with self.assertRaisesRegex(ValueError, "构建号"):
+                release.check_build_range("v1.4.21", "HEAD")
+
     def test_beta_and_rc_tags_do_not_truncate_notes(self):
         for note, tag in [("恢复备份", "v1.4.20-beta"), ("改进语音", "v1.4.20-rc.1"),
                           ("完善分屏", "v1.4.20")]:
@@ -150,6 +198,10 @@ class RangeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "升级"):
                 quick_release.preflight("publish")
             self.assertEqual(verify.call_count, 2)
+            self.assertFalse(quick_release.preflight("verify"))
+            verify.assert_called_with(existing, "1.4.19", "63", tag_sha)
+            with self.assertRaisesRegex(ValueError, "升级"):
+                quick_release.preflight("dry-run")
 
     def test_full_range_including_rename_and_version_only_final_commit(self):
         new = Path("TiebaPure/Features/Compose/ContentComposerView.swift")
@@ -230,6 +282,7 @@ class RangeTests(unittest.TestCase):
             else:
                 self.assertEqual(values["build"], "true")
                 self.assertEqual(select_tests(values["tests"]), GROUPS["backup"])
+                self.assertEqual(values["test_key"], quick_release.test_key(GROUPS["backup"]))
 
     def test_unrelated_baseline_is_rejected(self):
         with patch("affected_tests.git", side_effect=["head", "base", "different"]):

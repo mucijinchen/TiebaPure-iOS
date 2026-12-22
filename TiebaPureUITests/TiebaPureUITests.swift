@@ -1889,6 +1889,35 @@ final class TiebaPureUITests: XCTestCase {
         }
     }
 
+    func testHomePaginationKeepsReadingPositionAcrossFiveRows() {
+        let app = launchApp(scenario: "homePaginationBoundary")
+        let anchor = app.buttons["超长昵称、深色模式和辅助功能字号"]
+        let loading = app.descendants(matching: .any)["正在加载更多帖子"]
+        XCTAssertTrue(loading.waitForExistence(timeout: 35))
+        XCTAssertTrue(anchor.waitForExistence(timeout: 5))
+        let initialY = anchor.frame.minY
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.36))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: 300, thenHoldForDuration: 0.35)
+        guard let before = waitForStableFrame(of: anchor, consecutiveSamples: 3) else {
+            return XCTFail("分页前第二帖位置未稳定")
+        }
+        XCTAssertTrue(anchor.isHittable)
+        XCTAssertLessThan(before.minY, initialY - 100, "先确认列表已实际滚动")
+        XCTAssertTrue(loading.exists, "记录位置时仍须处在五条帖子的第一页")
+        XCTAssertTrue(loading.waitForNonExistence(timeout: 35))
+        guard let after = waitForStableFrame(of: anchor, consecutiveSamples: 3) else {
+            return XCTFail("切换到长列表后阅读位置未稳定")
+        }
+        XCTAssertTrue(anchor.isHittable)
+        XCTAssertEqual(after.minY, before.minY, accuracy: 2, "追加第六帖不应改变阅读位置")
+        let sixth = app.buttons["分页追加的第六帖"]
+        for _ in 0..<5 where !sixth.isHittable {
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(sixth.isHittable, "应能继续浏览到第二页")
+    }
+
     func testHomeTabReselectWithNormalAnimations() {
         let app = launchApp(scenario: "refreshUpdate", disableAnimations: false)
         let scrollView = app.scrollViews["home-feed-scroll-view"]

@@ -19,7 +19,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tiebapure-quick-release
+  # Read-only runs must never displace a pending publication.
+  group: tiebapure-quick-release-${{ inputs.mode }}
   cancel-in-progress: false
 
 env:
@@ -33,6 +34,7 @@ jobs:
     outputs:
       build: ${{ steps.check.outputs.build }}
       tests: ${{ steps.check.outputs.tests }}
+      test_key: ${{ steps.check.outputs.test_key }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -52,7 +54,10 @@ jobs:
     if: needs.preflight.outputs.build == 'true'
     outputs:
       artifact: ${{ steps.bundle.outputs.artifact-id }}
-    runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-26' }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: macos-26-intel
     timeout-minutes: 75
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -62,7 +67,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: 执行自动选出的回归并核对 XCTest 报告
+      - name: 检查排队期间的变更与本次任务的回归记录
+        id: resume
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_KEY: ${{ needs.preflight.outputs.test_key }}
+          REGRESSION_TESTS: ${{ needs.preflight.outputs.tests }}
+        run: python3 -B scripts/quick_release.py resume
+      - name: XCTest ${{ needs.preflight.outputs.test_key }}
+        if: steps.resume.outputs.reuse != 'true'
         env:
           REGRESSION_TESTS: ${{ needs.preflight.outputs.tests }}
         run: |

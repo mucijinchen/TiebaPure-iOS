@@ -185,7 +185,42 @@ def checked_tag(tag, head):
     return source
 
 
-def check_version(version, build, head):
+def require_unchanged(source, head, tag):
+    changed = git("diff", "--name-only", source, head, "--", "TiebaPure", "TiebaPureOpenIn",
+                  "TiebaPure.xcodeproj", "project.yml", "Protos", "LICENSE", "LICENSES")
+    require(not changed, f"{tag} 已发布且应用有新改动，请升级版本和构建号")
+
+
+def require_upgrade(previous, source, version, build):
+    old_version, old_build = project_version(source)
+    require(previous == "v" + old_version and
+            version_number(version) > version_number(old_version)
+            and int(build) > int(old_build), f"版本和构建号必须高于 {previous} ({old_build})")
+
+
+def check_build_range(base, head):
+    """Offline equivalent of the version gate, without release or asset requests."""
+    head = git("rev-parse", "--verify", f"{head}^{{commit}}")
+    common = git("merge-base", base, head)
+    version, build = project_version(head)
+    stable = [t for t in git("tag", "--merged", head, "--list", "v*").splitlines()
+              if STABLE_TAG.fullmatch(t)]
+    # A tagged endpoint must itself advance beyond the preceding release.
+    at_head = set(stable).intersection(git("tag", "--points-at", head).splitlines())
+    previous = max(set(stable) - at_head, key=lambda t: version_number(t[1:]), default=None)
+    source = checked_tag(previous, head) if previous else common
+    old = project_version(source)
+    baseline = previous or "v" + old[0]
+    require(baseline == "v" + old[0], f"{baseline} 与工程版本不一致")
+    if (version, build) == old:
+        require_unchanged(source, head, baseline)
+    else:
+        require_upgrade(baseline, source, version, build)
+    for tag in at_head:
+        require(tag == "v" + version, f"{tag} 与工程版本不一致")
+
+
+def check_version(version, build, head, *, verify_only=False):
     """Both workflows use the same gate before a release can be created."""
     tag = "v" + version
     require(api("commits/main")["sha"] == head, "main 已更新，请在最新提交上重新运行")
@@ -193,20 +228,17 @@ def check_version(version, build, head):
     if existing:
         # Workflow or documentation commits can follow the release without a version bump.
         source = checked_tag(tag, head)
-        changed = git("diff", "--name-only", source, head, "--", "TiebaPure", "TiebaPureOpenIn",
-                      "TiebaPure.xcodeproj", "project.yml", "Protos", "LICENSE", "LICENSES")
-        require(not changed, f"{tag} 已发布且应用有新改动，请升级版本和构建号")
+        if not verify_only:
+            require_unchanged(source, head, tag)
+        else:
+            print(f"只读核验 {tag} 的附件，来源提交 {source}")
         verify(existing, version, build, source)
         print(f"{tag} 已发布，跳过发布，不改动标签或附件")
         return True, tag
 
     require(not api(f"git/ref/tags/{tag}"), f"{tag} 已存在但没有正式 Release，停止自动发布")
     previous = latest_tag()
-    checked_tag(previous, head)
-    old_version, old_build = project_version("refs/tags/" + previous)
-    require(previous == "v" + old_version and
-            version_number(version) > version_number(old_version)
-            and int(build) > int(old_build), f"版本和构建号必须高于 {previous} ({old_build})")
+    require_upgrade(previous, checked_tag(previous, head), version, build)
     print(f"待发布 {tag} ({build})，提交 {head}")
     return False, previous
 
@@ -234,7 +266,7 @@ def run(mode, directory):
         prepare(directory, version, build, sha)
         return
     require(mode in ("verify", "publish"), "未知发布模式")
-    exists, previous = check_version(version, build, sha)
+    exists, previous = check_version(version, build, sha, verify_only=mode == "verify")
     if not exists:
         require(mode == "publish", f"v{version} 未正式发布")
         publish_new(directory, version, build, sha, previous)

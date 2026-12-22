@@ -1,4 +1,5 @@
 import os
+import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -24,6 +25,40 @@ class SelectionTests(unittest.TestCase):
                         [dict(case, nodeIdentifierURL="test://app/plan/other")]):
             with self.assertRaises(ValueError):
                 quick_tests.check_results(results, tests)
+
+
+class RetryTests(unittest.TestCase):
+    def test_retry_only_reuses_verified_step_with_same_run_commit_and_plan(self):
+        key = quick.test_key(["a", "b"])
+        job = dict(name="build", run_id=8, run_attempt=1, head_sha="sha",
+                   steps=[dict(name="XCTest " + key, conclusion="success")])
+        with patch("release.api", return_value={"jobs": [job]}) as api:
+            self.assertFalse(quick.passed_before(8, 1, "sha", key))
+            api.assert_not_called()
+            self.assertTrue(quick.passed_before(8, 2, "sha", key))
+            self.assertFalse(quick.passed_before(9, 2, "sha", key))
+            self.assertFalse(quick.passed_before(8, 2, "other", key))
+            self.assertFalse(quick.passed_before(8, 2, "sha", quick.test_key(["a"])))
+            for status in ("failure", "cancelled", "skipped", None):
+                job["steps"][0]["conclusion"] = status
+                self.assertFalse(quick.passed_before(8, 2, "sha", key))
+            api.side_effect = TimeoutError()
+            self.assertFalse(quick.passed_before(8, 2, "sha", key))
+
+    def test_runner_rechecks_main_and_preflight_output_before_compilation(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("release.git", return_value="sha"), \
+                patch("release.api", return_value={"sha": "sha"}) as api:
+            result = Path(tmp) / "out"
+            env = dict(GITHUB_SHA="sha", GITHUB_RUN_ID="7", GITHUB_RUN_ATTEMPT="1",
+                       REGRESSION_TESTS="a,b", TEST_KEY=quick.test_key(["a", "b"]), GITHUB_OUTPUT=str(result))
+            with patch.dict(os.environ, env):
+                quick.resume()
+                self.assertEqual(result.read_text(), "reuse=false\n")
+                with patch.dict(os.environ, REGRESSION_TESTS="a"), self.assertRaisesRegex(ValueError, "清单"):
+                    quick.resume()
+                api.return_value = {"sha": "other"}
+                with self.assertRaisesRegex(ValueError, "更新"):
+                    quick.resume()
 
 
 class GateTests(unittest.TestCase):

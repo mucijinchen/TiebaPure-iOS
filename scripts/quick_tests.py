@@ -9,6 +9,9 @@ import tempfile
 from release import require
 
 
+SUBMISSION_NAVIGATION = "TiebaPureUITests/TiebaPureUITests/testSlowSubmissionLocksEditingAndOpensNewThreadBeforeForumReload"
+
+
 GROUPS = {
     "safari": [
         "TiebaPureTests/TiebaURLTests/testSafariActionPayloadMapsPreprocessedPageIntoValidatedDeepLink",
@@ -25,6 +28,7 @@ GROUPS = {
         "TiebaPureUITests/TiebaPureUITests/testThreadFavoritesFilterBatchDeleteKeepsHiddenFavorites",
     ],
     "composer": [
+        SUBMISSION_NAVIGATION,
         "TiebaPureTests/ContentComposerPolicyTests/testEmoticonGridFitsScaledButtonsAndPreservesTouchTargets",
         "TiebaPureTests/ContentComposerPolicyTests/testEmoticonInsertionSeparatesTokenFromExistingText",
         "TiebaPureUITests/TiebaPureUITests/testComposerEmoticonGrowsAndInsertsAtAccessibilitySize",
@@ -34,6 +38,13 @@ GROUPS = {
         "TiebaPureUITests/TiebaPureUITests/testAccessibilityTextOpensThreadFromHome",
     ],
     "home": [
+        "TiebaPureUITests/TiebaPureUITests/testHomePaginationKeepsReadingPositionAcrossFiveRows",
+        "TiebaPureUITests/TiebaPureUITests/testHomeTabReselectDuringInFlightRefreshReturnsToTop",
+        "TiebaPureUITests/TiebaPureUITests/testHomeReloadsAfterReturningThroughInactivePhase",
+        "TiebaPureUITests/TiebaPureUITests/testHomeTabReselectFromDetailOnlyReturnsToFeed",
+        "TiebaPureUITests/TiebaPureUITests/testHomeTabReselectFromSearchOnlyReturnsToFeed",
+        "TiebaPureTests/TiebaPureSmokeTests/testHomeFeedPaginationAppendsOnlyUnseenThreads",
+        "TiebaPureTests/TiebaPureSmokeTests/testPaginationKeepsPostsBeyondRefreshLimitAndSkipsRepeatsInPageOrder",
         "TiebaPureTests/TiebaPureSmokeTests/testHomeFeedRefreshPrependsIncomingThreadsAndKeepsOlderThreads",
         "TiebaPureTests/TiebaPureSmokeTests/testHomeRefreshAnimationPolicySupportsUITestTimingAndAnimationOverrides",
         "TiebaPureUITests/TiebaPureUITests/testHomeTabReselectWithNormalAnimations",
@@ -55,6 +66,7 @@ GROUPS = {
         "TiebaPureTests/TiebaPureSmokeTests/testReaderSplitThreadRoutePreservesValidatedOwnThreadDeletionTarget",
     ],
     "forum": [
+        SUBMISSION_NAVIGATION,
         "TiebaPureTests/TiebaPureSmokeTests/testForumThreadsRequestKeySeparatesAccountForumCategoryAndPage",
         "TiebaPureTests/SearchAPITests/testForumCategoryProtobufRequestEncodesFirstPageAndPaginationFields",
         "TiebaPureUITests/TiebaPureUITests/testForumLatestMenuSwitchesReplyPublishAndFeaturedCategories",
@@ -117,6 +129,7 @@ GROUPS = {
         "TiebaPureTests/ContentDraftTests/testAsyncDraftPathRoundTripsAttachments",
     ],
     "posting": [
+        SUBMISSION_NAVIGATION,
         "TiebaPureTests/ContentSubmissionCoordinatorTests/testFixtureNewThreadMatchingComposerRequestCompletesAndIsVisible",
         "TiebaPureTests/ContentSubmissionCoordinatorTests/testIdenticalConcurrentSubmissionsShareOneNetworkWrite",
         "TiebaPureUITests/TiebaPureUITests/testLoggedInUserCanAcknowledgeComposeRiskSaveDraftAndPublishThread",

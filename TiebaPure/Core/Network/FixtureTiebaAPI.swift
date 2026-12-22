@@ -6,6 +6,7 @@ enum FixtureScenario: String {
     case refreshUpdate
     case slowPaginationRefresh
     case slowHomeRefresh
+    case homePaginationBoundary
     case emptyThenSuccess
     case empty
     case error
@@ -55,6 +56,15 @@ struct FixtureTiebaAPI: TiebaAPIService {
     func personalizedThreads(account: Account?, page: Int, loadType: Int) async throws -> [ThreadSummary] {
         try await prepare(page: page)
         guard scenario != .empty else { return [] }
+        if scenario == .homePaginationBoundary {
+            if page == 1 { return Self.threads + [Self.refreshedThread] }
+            guard page == 2 else { return [] }
+            try await Task.sleep(nanoseconds: 30_000_000_000)
+            var sixth = Self.threads[1]
+            sixth.id = 1100
+            sixth.title = "分页追加的第六帖"
+            return [sixth]
+        }
         if scenario == .slowHomeRefresh, page == 1 {
             let requestNumber = await state.nextPersonalizedPageOneRequestNumber()
             guard requestNumber > 1 else { return Self.threads }
