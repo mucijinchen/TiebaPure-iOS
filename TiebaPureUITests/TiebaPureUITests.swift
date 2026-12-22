@@ -1933,22 +1933,29 @@ final class TiebaPureUITests: XCTestCase {
     }
 
     func testHomeTabReselectDuringInFlightRefreshReturnsToTop() {
-        // The separate normal-animation test exercises the spinner. Here the
-        // second tap must land while the delayed network request is in flight.
-        let app = launchApp(scenario: "slowHomeRefresh")
+        // Accessibility queries and taps together can take over 20 s on Intel
+        // simulators. Delay the fixture response and verify the overlap directly.
+        let delaySeconds = 25
+        let app = launchApp(
+            scenario: "slowHomeRefresh",
+            additionalEnvironment: ["TIEBAPURE_FIXTURE_DELAY_MS": String(delaySeconds * 1_000)]
+        )
         let firstTitle = app.buttons["确定性主帖：回复筛选与媒体布局"]
-        XCTAssertTrue(firstTitle.waitForExistence(timeout: 25))
+        let updatedTitle = app.buttons["下拉刷新已更新"]
+        let responseTimeout = TimeInterval(delaySeconds + 30)
+        XCTAssertTrue(firstTitle.waitForExistence(timeout: responseTimeout))
         let tabCoordinate = rootTabCoordinate("首页", in: app)
         tabCoordinate.tap()
         let indicator = app.descendants(matching: .any)["home-refresh-animation"]
         XCTAssertTrue(indicator.waitForExistence(timeout: 5), "首次重选应真正开始刷新")
         app.swipeUp()
-        if firstTitle.isHittable { app.swipeUp() }
-        XCTAssertFalse(firstTitle.isHittable, "应先滚离列表顶部")
+        XCTAssertTrue(waitForHittable(firstTitle, expected: false, timeout: 3), "应先滚离列表顶部")
         XCTAssertTrue(indicator.exists, "复现必须发生在请求仍未结束时")
         tabCoordinate.tap()
         XCTAssertTrue(waitForHittable(firstTitle, expected: true, timeout: 2), "刷新进行中再点首页，也应返回顶部")
-        XCTAssertTrue(app.buttons["下拉刷新已更新"].waitForExistence(timeout: 25))
+        XCTAssertTrue(indicator.exists, "回顶时仍应处于首次刷新中")
+        XCTAssertFalse(updatedTitle.exists, "回顶必须早于首次刷新结果返回")
+        XCTAssertTrue(updatedTitle.waitForExistence(timeout: responseTimeout))
         XCTAssertTrue(indicator.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.buttons["重复的首页刷新请求"].exists, "连续点击应共用进行中的刷新请求")
     }
