@@ -1,0 +1,20 @@
+name: 请求快速发布 1.4.21（65）
+on:
+  push:
+    branches: ['codex/dispatch-v1.4.21-09b945ba']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    if: github.repository == 'mucijinchen/TiebaPure-iOS' && github.actor == github.repository_owner && github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: 确认已测试的 main 提交并请求发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/mucijinchen/TiebaPure-iOS/commits/main --jq .sha)" = "09b945bac01644d41be96259acbfd4704046a4fd"
+          gh workflow run quick-release.yml --repo mucijinchen/TiebaPure-iOS --ref main -f mode=publish
