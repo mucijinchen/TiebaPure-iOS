@@ -1,0 +1,40 @@
+name: 请求快速发布 1.4.20（64）
+on:
+  push:
+    branches: ['codex/dispatch-v1.4.20-846fed39-resume']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    if: github.repository == 'mucijinchen/TiebaPure-iOS' && github.actor == github.repository_owner && github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 确认已测试的 main 提交并请求发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/mucijinchen/TiebaPure-iOS/commits/main --jq .sha)" = "846fed39941d3278d30aa6dcea7f15f677048e38"
+          run="repos/mucijinchen/TiebaPure-iOS/actions/runs/50932670314"
+          test "$(gh api "$run" --jq .head_sha)" = "846fed39941d3278d30aa6dcea7f15f677048e38"
+          status=$(gh api "$run" --jq .status)
+          if [[ "$status" == queued ]]; then
+            test "$(gh api "$run/jobs" --jq .total_count)" = 0 || exit 0
+            test "$(gh api "$run" --jq .status)" = queued || exit 0
+            gh api --method POST "$run/cancel"
+            for n in {1..25}; do
+              sleep 5
+              status=$(gh api "$run" --jq .status)
+              [[ "$status" == completed ]] && break
+            done
+          fi
+          [[ "$status" == completed ]] || exit 0
+          case "$(gh api "$run" --jq .conclusion)" in
+            cancelled|failure|timed_out) ;;
+            *) exit 0 ;;
+          esac
+          test "$(gh api repos/mucijinchen/TiebaPure-iOS/releases/latest --jq .tag_name)" = "v1.4.19"
+          test "$(gh api repos/mucijinchen/TiebaPure-iOS/commits/main --jq .sha)" = "846fed39941d3278d30aa6dcea7f15f677048e38"
+          gh workflow run quick-release.yml --repo mucijinchen/TiebaPure-iOS --ref main -f mode=publish
