@@ -1,0 +1,23 @@
+name: 启动 1.4.22 快速发布
+on:
+  push:
+    branches: [dispatch-v1.4.22-230bd2b]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    if: github.repository == 'mucijinchen/TiebaPure-iOS' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: 核对版本提交和已有发布，再调用快速发布
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/git/ref/heads/main --jq .object.sha)" = "230bd2b2e031e94bd1d2afcf33b7bb1986da8dc1"
+          test -z "$(gh api repos/$GH_REPO/git/matching-refs/tags/v1.4.22 --jq '.[] | select(.ref=="refs/tags/v1.4.22") | .ref')"
+          test -z "$(gh api repos/$GH_REPO/releases --jq '.[] | select(.tag_name=="v1.4.22") | .id')"
+          gh workflow run quick-release.yml --ref main -f mode=publish
