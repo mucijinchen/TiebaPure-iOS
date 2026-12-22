@@ -339,69 +339,20 @@ struct HomeView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, TiebaPureTheme.Spacing.lg)
         } else {
-            feedStack {
-                ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
-                    ForumThreadRow(
-                        thread: thread,
-                        presentation: .homeFeed,
-                        onOpenThread: {
-                            openThread(thread)
-                        },
-                        onOpenForum: { forum in
-                            openForum(forum)
-                        },
-                        onOpenUser: { openUser($0, sourceThreadID: nil) },
-                        onBlockForum: { blockedThread in
-                            blocklistStore.addForum(
-                                id: blockedThread.forumID,
-                                named: blockedThread.forumName
-                            )
-                        },
-                        onOpenMedia: { item, mediaItems, sourceFrame, sourceImage, sourceAnchor in
-                            switch HomeMediaActionPolicy.action(for: item, in: mediaItems) {
-                            case let .previewImages(images, index):
-                                ImagePreviewCoordinator.shared.present(
-                                    ImagePreviewSession(
-                                        images: images,
-                                        initialIndex: index,
-                                        sourceFrame: sourceFrame,
-                                        sourceImage: sourceImage,
-                                        sourceAnchor: sourceAnchor,
-                                        prefetchesAdjacentPages: readingPreferences.mediaLoading != .manual
-                                    )
-                                )
-                            case let .playVideo(video):
-                                VideoPreviewCoordinator.shared.present(
-                                    VideoPreviewSession(
-                                        video: video,
-                                        sourceFrame: sourceFrame,
-                                        sourceImage: sourceImage,
-                                        sourceAnchor: sourceAnchor
-                                    )
-                                )
-                            case .openThread:
-                                openThread(thread)
-                            }
-                        },
-                        onOpenComments: {
-                            openThread(
-                                thread,
-                                initialDestination: .replies
-                            )
-                        },
-                        isLikeUpdating: homeLikeOperationIDs[thread.id] != nil,
-                        onToggleLike: contentSubmissionSettingsStore.likesEnabled
-                            && thread.firstPostID != nil
-                            ? { toggleHomeThreadLike(thread) }
-                            : nil,
-                        commentsAccessibilityIdentifier: "home-comments-button-\(thread.id)",
-                        likesAccessibilityIdentifier: "home-like-button-\(thread.id)"
-                    )
-                    .onAppear {
-                        requestLoadMoreIfNeeded(currentIndex: index, totalCount: threads.count)
+            VStack(spacing: TiebaPureTheme.Spacing.sm) {
+                // Keep the first rows in the same container when pagination
+                // appends a new page. Only the unbounded tail needs lazy layout.
+                let rows = Array(threads.enumerated())
+                let prefixCount = 5
+                ForEach(rows.prefix(prefixCount), id: \.element.id) { index, thread in
+                    feedRow(thread, at: index)
+                }
+                if rows.count > prefixCount {
+                    LazyVStack(spacing: TiebaPureTheme.Spacing.sm) {
+                        ForEach(rows.dropFirst(prefixCount), id: \.element.id) { index, thread in
+                            feedRow(thread, at: index)
+                        }
                     }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("thread-row")
                 }
 
                 if isLoading, didLoad {
@@ -443,16 +394,68 @@ struct HomeView: View {
         }
     }
 
-    // A feed within the prefetch window already requests its next page on
-    // first appearance. Lay it out once so scrolling past mixed-height media
-    // does not re-estimate the content height during a refresh on iOS 26.
-    @ViewBuilder
-    private func feedStack<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        if threads.count <= 5 {
-            VStack(spacing: TiebaPureTheme.Spacing.sm, content: content)
-        } else {
-            LazyVStack(spacing: TiebaPureTheme.Spacing.sm, content: content)
+    private func feedRow(_ thread: ThreadSummary, at index: Int) -> some View {
+        ForumThreadRow(
+            thread: thread,
+            presentation: .homeFeed,
+            onOpenThread: {
+                openThread(thread)
+            },
+            onOpenForum: { forum in
+                openForum(forum)
+            },
+            onOpenUser: { openUser($0, sourceThreadID: nil) },
+            onBlockForum: { blockedThread in
+                blocklistStore.addForum(
+                    id: blockedThread.forumID,
+                    named: blockedThread.forumName
+                )
+            },
+            onOpenMedia: { item, mediaItems, sourceFrame, sourceImage, sourceAnchor in
+                switch HomeMediaActionPolicy.action(for: item, in: mediaItems) {
+                case let .previewImages(images, index):
+                    ImagePreviewCoordinator.shared.present(
+                        ImagePreviewSession(
+                            images: images,
+                            initialIndex: index,
+                            sourceFrame: sourceFrame,
+                            sourceImage: sourceImage,
+                            sourceAnchor: sourceAnchor,
+                            prefetchesAdjacentPages: readingPreferences.mediaLoading != .manual
+                        )
+                    )
+                case let .playVideo(video):
+                    VideoPreviewCoordinator.shared.present(
+                        VideoPreviewSession(
+                            video: video,
+                            sourceFrame: sourceFrame,
+                            sourceImage: sourceImage,
+                            sourceAnchor: sourceAnchor
+                        )
+                    )
+                case .openThread:
+                    openThread(thread)
+                }
+            },
+            onOpenComments: {
+                openThread(
+                    thread,
+                    initialDestination: .replies
+                )
+            },
+            isLikeUpdating: homeLikeOperationIDs[thread.id] != nil,
+            onToggleLike: contentSubmissionSettingsStore.likesEnabled
+                && thread.firstPostID != nil
+                ? { toggleHomeThreadLike(thread) }
+                : nil,
+            commentsAccessibilityIdentifier: "home-comments-button-\(thread.id)",
+            likesAccessibilityIdentifier: "home-like-button-\(thread.id)"
+        )
+        .onAppear {
+            requestLoadMoreIfNeeded(currentIndex: index, totalCount: threads.count)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("thread-row")
     }
 
     private var likeActionErrorIsPresented: Binding<Bool> {
