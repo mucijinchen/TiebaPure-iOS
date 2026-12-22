@@ -6,6 +6,32 @@ final class AccountThreadFavoritesTests: XCTestCase {
         FixtureTiebaAPI.account
     }
 
+    func testMalformedFavoritesKeepGoodRowsAndBoundEmptyPageRetries() async throws {
+        func decode(_ rows: String, more: Int, page: Int) throws -> AccountThreadFavoritesPage {
+            let json = #"{"error_code":0,"data":{"thread_list":\#(rows),"has_more":\#(more)}}"#
+            return try JSONDecoder().decode(ThreadStoreListResponseDTO.self, from: Data(json.utf8)).page(number: page)
+        }
+        let mixed = try decode(#"[{"tid":123},null,7,{"tid":456}]"#, more: 1, page: 2)
+        XCTAssertEqual(mixed.favorites.map(\.threadID), [123, 456])
+        XCTAssertThrowsError(try decode("[null]", more: 0, page: 1))
+        XCTAssertTrue(try decode("[]", more: 0, page: 1).favorites.isEmpty)
+        let result = try await AccountThreadFavoritesLoader.usablePage(startingAt: 1) { number in
+            if number == 2 { return mixed }
+            return try decode("[null]", more: 1, page: number)
+        }
+        XCTAssertEqual(result.currentPage, 2)
+        var attempts = 0
+        do {
+            _ = try await AccountThreadFavoritesLoader.usablePage(startingAt: 1) { number in
+                attempts += 1
+                return try decode("[null]", more: 1, page: number)
+            }
+            XCTFail("连续坏页不能清空列表")
+        } catch {
+            XCTAssertEqual(attempts, 3)
+        }
+    }
+
     func testFavoritePageDeduplicatesWithinAndAcrossPages() {
         let first = AccountThreadFavorite(threadID: 1, forumID: 2, forumName: "吧", title: "A", authorDisplayName: "作者", replyCount: 0)
         var second = first

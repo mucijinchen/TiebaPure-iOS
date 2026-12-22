@@ -162,7 +162,15 @@ struct ThreadStoreListResponseDTO: Decodable {
         }
     }
 
+    private struct Row: Decodable {
+        let thread: ThreadDTO?
+        init(from decoder: Decoder) throws {
+            thread = try? ThreadDTO(from: decoder)
+        }
+    }
+
     private struct DataDTO: Decodable {
+        let hadRows: Bool
         var threadList: [ThreadDTO]
         var hasMore: Bool
 
@@ -173,13 +181,16 @@ struct ThreadStoreListResponseDTO: Decodable {
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            threadList = (try? container.decode([ThreadDTO].self, forKey: .threadList)) ?? []
+            let rows = try container.decode([Row].self, forKey: .threadList)
+            hadRows = !rows.isEmpty
+            threadList = rows.compactMap(\.thread)
             hasMore = container.storeFlexibleInt(forKey: .hasMore) != 0
         }
     }
 
     var errorCode: Int
     var errorMessage: String
+    var hadRows: Bool
     var threads: [ThreadDTO]
     var hasMore: Bool
 
@@ -193,7 +204,8 @@ struct ThreadStoreListResponseDTO: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         errorCode = container.storeFlexibleInt(forKey: .errorCode)
         errorMessage = container.storeStringIfPresent(forKey: .errorMessage) ?? ""
-        let data = try? container.decodeIfPresent(DataDTO.self, forKey: .data)
+        let data = errorCode == 0 ? try container.decode(DataDTO.self, forKey: .data) : nil
+        hadRows = data?.hadRows ?? false
         threads = data?.threadList ?? []
         hasMore = data?.hasMore ?? false
     }
@@ -215,10 +227,18 @@ extension TiebaAPI {
             code: response.errorCode,
             message: response.errorMessage
         )
+        return try response.page(number: page)
+    }
+}
+
+extension ThreadStoreListResponseDTO {
+    func page(number page: Int) throws -> AccountThreadFavoritesPage {
+        let favorites = threads.compactMap(\.favorite)
+        if hadRows && favorites.isEmpty && !hasMore { throw URLError(.cannotParseResponse) }
         return AccountThreadFavoritesPage(
-            favorites: response.threads.compactMap(\.favorite),
+            favorites: favorites,
             currentPage: page,
-            hasMore: response.hasMore
+            hasMore: hasMore
         )
     }
 }

@@ -6,6 +6,16 @@ struct SavedThreadPost: Identifiable, Equatable, Codable, Sendable {
 
     var id: UInt64 { post.id }
 
+    func visible() -> SavedThreadPost? {
+        guard TiebaContentFilter.shouldKeep(post: post, asOpenedThreadMainPost: post.floor == 1) else {
+            return nil
+        }
+        var copy = self
+        copy.subposts = subposts.filter(TiebaContentFilter.shouldKeep(subpost:))
+        copy.post = copy.displayPost
+        return copy
+    }
+
     var displayPost: Post {
         var value = post
         value.subpostCount = subposts.count
@@ -507,6 +517,14 @@ final class SavedThreadStore: ObservableObject {
         apply(result)
     }
 
+    // Finish one atomic write of completed checks even when the view task exits.
+    func commitCompletedChecks(_ counts: [Int64: Int], versions: [Int64: Date]) async throws {
+        guard !counts.isEmpty else { return }
+        try await Task { @MainActor in
+            try await self.recordUpdateChecksWithoutBlocking(counts, savedVersions: versions)
+        }.value
+    }
+
     func recordUpdateChecksWithoutBlocking(
         _ latestReplyCounts: [Int64: Int],
         savedVersions: [Int64: Date]? = nil,
@@ -830,7 +848,9 @@ struct SavedThreadCaptureService {
                 forumID: firstPage.forum.id,
                 post: post
             )
-            savedPosts.append(SavedThreadPost(post: post, subposts: subposts))
+            if let visible = SavedThreadPost(post: post, subposts: subposts).visible() {
+                savedPosts.append(visible)
+            }
         }
 
         return try SavedThreadSnapshot(

@@ -149,6 +149,13 @@ final class ContentDraftTests: XCTestCase {
     }
 
     @MainActor
+    func testCloseOffersDraftSaveOnlyAfterImageImportFinishes() {
+        XCTAssertFalse(ComposerClosePolicy.canSave(isBusy: false, importingPhotos: true))
+        XCTAssertFalse(ComposerClosePolicy.canSave(isBusy: true, importingPhotos: false))
+        XCTAssertTrue(ComposerClosePolicy.canSave(isBusy: false, importingPhotos: false))
+    }
+
+    @MainActor
     func testDraftsAreIsolatedByAccountAndTarget() throws {
         let store = ContentDraftStore(modelContainer: try makeInMemoryModelContainer())
         let firstTarget = makeTarget(threadID: 100)

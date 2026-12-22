@@ -245,6 +245,31 @@ final class ForumSignTests: XCTestCase {
     }
 
     @MainActor
+    func testAutomaticRetrySkipsSuccessfulForumsAndResetsNextDay() async throws {
+        let defaults = try makeScratchDefaults()
+        var date = Date(timeIntervalSince1970: 1_800_000_000)
+        let settings = ForumSignSettingsStore(defaults: defaults, now: { date })
+        settings.setAutomaticSignEnabled(true)
+        let coordinator = ForumSignCoordinator(
+            api: FixtureTiebaAPI(scenario: .signFailure), settings: settings, requestSpacing: .zero
+        )
+        await coordinator.signAutomaticallyIfNeeded(account: account)
+        XCTAssertEqual(coordinator.lastSummary?.attemptedCount, 2)
+        coordinator.clearLastSummary()
+        await coordinator.signAutomaticallyIfNeeded(account: account)
+        XCTAssertNil(coordinator.lastSummary)
+        date.addTimeInterval(301)
+        await coordinator.signAutomaticallyIfNeeded(account: account)
+        XCTAssertEqual(coordinator.lastSummary?.attemptedCount, 1)
+        XCTAssertEqual(coordinator.lastSummary?.failedForumNames.count, 1)
+        let manual = await coordinator.signAllFollowedForums(account: account)
+        XCTAssertEqual(manual.attemptedCount, 2)
+        date.addTimeInterval(86400)
+        await coordinator.signAutomaticallyIfNeeded(account: account)
+        XCTAssertEqual(coordinator.lastSummary?.attemptedCount, 2)
+    }
+
+    @MainActor
     func testPartialFailureDoesNotConsumeTheDay() async throws {
         let defaults = try makeScratchDefaults()
         let settings = ForumSignSettingsStore(defaults: defaults)

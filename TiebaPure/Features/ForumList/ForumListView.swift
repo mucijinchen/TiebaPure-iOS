@@ -297,7 +297,7 @@ enum ForumListPresentationPolicy {
     ) -> Bool {
         blocklist.blocksForum(
             id: forum.id,
-            names: [forum.name, forum.displayName]
+            names: [forum.name.isEmpty ? forum.displayName : forum.name]
         ) == false
     }
 

@@ -4,6 +4,12 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+enum ComposerClosePolicy {
+    static func canSave(isBusy: Bool, importingPhotos: Bool) -> Bool {
+        !isBusy && !importingPhotos
+    }
+}
+
 struct ContentComposerView: View {
     let target: ContentSubmissionTarget
 
@@ -119,15 +125,21 @@ struct ContentComposerView: View {
             isPresented: $showsUnsavedChangesConfirmation,
             titleVisibility: .visible
         ) {
-            Button("保存草稿并关闭") {
-                persistDraft(thenClose: true)
+            if canSaveDraftNow {
+                Button("保存草稿并关闭") {
+                    persistDraft(thenClose: true)
+                }
             }
             Button("放弃更改", role: .destructive) {
                 closeProgrammatically()
             }
             Button("继续编辑") {}
         } message: {
-            Text("保存后可在同一位置继续编辑；放弃后，本次未保存的更改无法恢复。")
+            if let progress = photoLoadProgress {
+                Text("正在处理图片（\(progress.completed)/\(progress.total)），完成后可保存草稿。放弃将丢失本次更改。")
+            } else {
+                Text("保存后可在同一位置继续编辑；放弃后，本次未保存的更改无法恢复。")
+            }
         }
         .background {
             ContentComposerDismissObserver(
@@ -481,7 +493,7 @@ struct ContentComposerView: View {
     }
 
     private var allowsDismissal: Bool {
-        isBusy == false && (hasUnsavedChanges == false || submissionState.didSucceed)
+        isBusy == false && ((!hasUnsavedChanges && photoLoadProgress == nil) || submissionState.didSucceed)
     }
 
     private var canSubmit: Bool {
@@ -543,7 +555,7 @@ struct ContentComposerView: View {
 
     private func requestClose() {
         guard isBusy == false else { return }
-        guard hasUnsavedChanges else {
+        guard hasUnsavedChanges || photoLoadProgress != nil else {
             closeProgrammatically()
             return
         }
@@ -551,8 +563,12 @@ struct ContentComposerView: View {
         showsUnsavedChangesConfirmation = true
     }
 
+    private var canSaveDraftNow: Bool {
+        ComposerClosePolicy.canSave(isBusy: isBusy, importingPhotos: photoLoadProgress != nil)
+    }
+
     private func persistDraft(thenClose: Bool) {
-        guard isBusy == false, photoLoadProgress == nil else { return }
+        guard canSaveDraftNow else { return }
         let request = currentRequest
         isSavingDraft = true
         draftStatusMessage = nil

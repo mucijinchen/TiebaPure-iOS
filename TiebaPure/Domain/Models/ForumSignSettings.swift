@@ -41,6 +41,35 @@ final class ForumSignSettingsStore: ObservableObject {
         automaticSignEnabled = isEnabled
     }
 
+    private struct Progress: Codable {
+        var day: String
+        var ids: Set<Int64>
+        var attemptedAt: Date
+    }
+
+    var today: String { ForumSignDayStamp.text(for: now(), calendar: calendar) }
+
+    private func progress(_ id: String) -> Progress? {
+        guard let data = defaults.data(forKey: lastRunDayKey(accountID: id) + ".partial"),
+              let value = try? JSONDecoder().decode(Progress.self, from: data),
+              value.day == today else { return nil }
+        return value
+    }
+
+    func canRetryAutomatically(_ id: String) -> Bool {
+        guard let previous = progress(id) else { return true }
+        let elapsed = now().timeIntervalSince(previous.attemptedAt)
+        return elapsed < 0 || elapsed >= 300
+    }
+
+    func completedForums(_ id: String) -> Set<Int64> { progress(id)?.ids ?? [] }
+
+    func rememberAttempt(_ id: String, day: String, completed: Set<Int64>) {
+        guard day == today, !id.isEmpty else { return }
+        let value = Progress(day: day, ids: completedForums(id).union(completed), attemptedAt: now())
+        defaults.set(try? JSONEncoder().encode(value), forKey: lastRunDayKey(accountID: id) + ".partial")
+    }
+
     func hasRunToday(accountID: String) -> Bool {
         guard accountID.isEmpty == false else { return false }
         let stored = defaults.string(forKey: lastRunDayKey(accountID: accountID))
@@ -58,6 +87,7 @@ final class ForumSignSettingsStore: ObservableObject {
     func clearRunHistory(accountID: String) {
         guard accountID.isEmpty == false else { return }
         defaults.removeObject(forKey: lastRunDayKey(accountID: accountID))
+        defaults.removeObject(forKey: lastRunDayKey(accountID: accountID) + ".partial")
     }
 
     private func lastRunDayKey(accountID: String) -> String {

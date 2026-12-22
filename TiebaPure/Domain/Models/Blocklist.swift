@@ -16,6 +16,7 @@ struct BlocklistEntry: Codable, Equatable, Identifiable, Sendable {
     // Forum entries created from a feed can still be precise when that
     // endpoint omits forum_name. Optional keeps old persisted JSON compatible.
     var forumID: Int64? = nil
+    var literalForumName: Bool? = nil
 
     static func forumIDOnlyDisplayValue(_ forumID: Int64) -> String {
         "贴吧 ID \(forumID)"
@@ -23,7 +24,8 @@ struct BlocklistEntry: Codable, Equatable, Identifiable, Sendable {
 
     var forumNameForMatching: String? {
         guard kind == .forum else { return nil }
-        let normalized = TiebaForumName.normalized(value)
+        let normalized = (forumID ?? 0) > 0 || literalForumName == true
+            ? TiebaForumName.literal(value) : TiebaForumName.normalized(value)
         guard normalized.isEmpty == false else { return nil }
         if let forumID,
            normalized == TiebaForumName.normalized(Self.forumIDOnlyDisplayValue(forumID)) {
@@ -42,7 +44,7 @@ struct BlocklistEntry: Codable, Equatable, Identifiable, Sendable {
             if let forumID, forumID > 0 {
                 return "forum:id:\(forumID)"
             }
-            return "forum:name:\(TiebaForumName.normalized(value))"
+            return "forum:name:\(forumNameForMatching ?? "")"
         case .user:
             if let userID {
                 return "user:id:\(userID)"
@@ -71,6 +73,7 @@ enum BlocklistPolicy {
             let name = entry.forumNameForMatching
             if let name, name.isEmpty == false {
                 normalized.value = name
+                if name.hasSuffix("吧") { normalized.literalForumName = true }
             } else if let forumID = normalized.forumID {
                 // BlocklistSettingsView displays `value` directly, so retain a
                 // readable label even for a rule whose only identity is FID.
@@ -142,6 +145,8 @@ extension BlocklistSnapshot {
         var userNames = Set<String>()
         var forumIDs = Set<Int64>()
         var forumNames = Set<String>()
+        var identified = Set<String>()
+        var literal = Set<String>()
         for entry in entries {
             switch entry.kind {
             case .keyword:
@@ -161,7 +166,13 @@ extension BlocklistSnapshot {
                     forumIDs.insert(forumID)
                 }
                 if let name = entry.forumNameForMatching, name.isEmpty == false {
-                    forumNames.insert(name)
+                    if (entry.forumID ?? 0) > 0 {
+                        identified.insert(name)
+                    } else if entry.literalForumName == true {
+                        literal.insert(name)
+                    } else {
+                        forumNames.insert(name)
+                    }
                 }
             }
         }
@@ -170,8 +181,11 @@ extension BlocklistSnapshot {
             userIDs: userIDs,
             userNames: userNames,
             forumIDs: forumIDs,
-            forumNames: forumNames
+            forumNames: []
         )
+        self.forumNames = forumNames
+        identifiedForumNames = identified
+        literalForumNames = literal
     }
 }
 
@@ -222,7 +236,7 @@ final class BlocklistStore: ObservableObject {
     }
 
     func addForum(named name: String) {
-        addForum(id: nil, named: name)
+        add(BlocklistEntry(kind: .forum, value: name, userID: nil))
     }
 
     func addForum(id: Int64?, named name: String?) {
@@ -231,7 +245,8 @@ final class BlocklistStore: ObservableObject {
                 kind: .forum,
                 value: name ?? "",
                 userID: nil,
-                forumID: id
+                forumID: id,
+                literalForumName: true
             )
         )
     }
@@ -280,9 +295,8 @@ final class BlocklistStore: ObservableObject {
                   existing.kind == .forum else { return true }
             if let forumID = entry.forumID,
                let existingForumID = existing.forumID,
-               forumID > 0,
-               forumID == existingForumID {
-                return false
+               forumID > 0, existingForumID > 0 {
+                return forumID != existingForumID
             }
             guard let forumName = entry.forumNameForMatching,
                   let existingForumName = existing.forumNameForMatching else {

@@ -119,7 +119,7 @@ final class CrossVersionStateRegressionTests: XCTestCase,
         )
         let nameOnlyForum = Forum(
             id: 0,
-            name: "  测试吧 ",
+            name: "  测试 ",
             displayName: "测试吧",
             avatarURL: nil,
             memberCount: 0,
@@ -153,6 +153,13 @@ final class CrossVersionStateRegressionTests: XCTestCase,
             .publishTime
         )
 
+        var literal = firstForum
+        literal.id = 103
+        literal.name = "测试吧"
+        XCTAssertEqual(store.selection(for: literal), .replyTime)
+        literal.id = 0
+        XCTAssertEqual(store.selection(for: literal), .replyTime)
+
         store.select(.featured, for: firstForum)
         XCTAssertEqual(
             store.selection(for: firstForum),
@@ -160,7 +167,10 @@ final class CrossVersionStateRegressionTests: XCTestCase,
             "精华是页签而非最新排序偏好，不应覆盖此前选择"
         )
 
+        store.select(.replyTime, for: normalizedNameOnlyForum)
+        XCTAssertEqual(store.selection(for: firstForum), .replyTime)
         store.select(.publishTime, for: nameOnlyForum)
+        XCTAssertEqual(store.selection(for: firstForum), .publishTime)
         XCTAssertEqual(store.selection(for: normalizedNameOnlyForum), .publishTime)
 
         let firstKey = ForumThreadSortPreferenceStore.preferenceKey(for: firstForum)

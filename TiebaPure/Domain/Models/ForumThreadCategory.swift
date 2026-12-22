@@ -111,12 +111,19 @@ struct ForumThreadSortPreferenceStore {
     func selection(for forum: Forum) -> ForumThreadCategory {
         var preferences = loadPreferences()
         let forumKey = Self.preferenceKey(for: forum)
-        guard let rawValue = preferences[forumKey] else {
+        let name = Self.nameKey(for: forum)
+        let owner = name.flatMap { preferences["owner:" + $0] }
+        let fallback = owner == nil || owner == forumKey ? name : nil
+        guard let rawValue = preferences[forumKey] ?? fallback.flatMap({ preferences[$0] }) else {
             return .replyTime
         }
         guard let category = ForumThreadCategory(rawValue: rawValue),
               category.belongsToLatestTab else {
             preferences.removeValue(forKey: forumKey)
+            if let fallback {
+                preferences.removeValue(forKey: fallback)
+                preferences.removeValue(forKey: "owner:" + fallback)
+            }
             persist(preferences)
             return .replyTime
         }
@@ -128,10 +135,17 @@ struct ForumThreadSortPreferenceStore {
 
         var preferences = loadPreferences()
         let forumKey = Self.preferenceKey(for: forum)
-        if category == .replyTime {
-            preferences.removeValue(forKey: forumKey)
-        } else {
-            preferences[forumKey] = category.rawValue
+        let value = category == .replyTime ? nil : category.rawValue
+        preferences[forumKey] = value
+        if let name = Self.nameKey(for: forum) {
+            let alias = "owner:" + name
+            if forum.id > 0 {
+                preferences[alias] = value == nil ? nil : forumKey
+            } else if let owner = preferences[alias], owner.hasPrefix("id:") {
+                preferences[owner] = value
+                if value == nil { preferences.removeValue(forKey: alias) }
+            }
+            preferences[name] = value
         }
         persist(preferences)
     }
@@ -141,12 +155,15 @@ struct ForumThreadSortPreferenceStore {
     }
 
     static func preferenceKey(for forum: Forum) -> String {
-        let sourceName = forum.name.isEmpty ? forum.displayName : forum.name
-        let normalizedName = TiebaForumName.normalized(sourceName)
-        if normalizedName.isEmpty == false {
-            return "name:\(normalizedName)"
-        }
-        return "id:\(forum.id)"
+        if forum.id > 0 { return "id:\(forum.id)" }
+        return nameKey(for: forum) ?? "id:\(forum.id)"
+    }
+
+    private static func nameKey(for forum: Forum) -> String? {
+        let name = forum.name.isEmpty
+            ? TiebaForumName.normalized(forum.displayName)
+            : TiebaForumName.literal(forum.name)
+        return name.isEmpty ? nil : "name:\(name)"
     }
 
     private func loadPreferences() -> [String: String] {

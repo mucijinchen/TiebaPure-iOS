@@ -3,6 +3,36 @@ import XCTest
 
 @MainActor
 final class SavedThreadTests: XCTestCase {
+    func testSavedRepliesRespectCurrentRulesAndKeepFirstFloor() async throws {
+        let snapshot = try await capturedSnapshot()
+        let original = TiebaContentFilter.blocklist
+        defer { TiebaContentFilter.updateBlocklist(original) }
+        var reply = try XCTUnwrap(snapshot.posts.last)
+        reply.subposts[0].author.id = 999001
+        TiebaContentFilter.updateBlocklist(BlocklistSnapshot(userIDs: [999001]))
+        let visible = try XCTUnwrap(reply.visible())
+        XCTAssertEqual(visible.subposts.map(\.id), [3002])
+        XCTAssertEqual(visible.post.previewSubposts.map(\.id), [3002])
+        XCTAssertEqual(visible.post.subpostCount, 1)
+        reply.post.author.id = 999001
+        XCTAssertNil(reply.visible())
+        reply.post.floor = 1
+        XCTAssertNotNil(reply.visible())
+    }
+
+    func testCancelledViewStillCommitsCompletedChecks() async throws {
+        let store = SavedThreadStore(baseDirectoryURL: try makeTemporaryDirectory())
+        let item = try await capturedSnapshot()
+        try store.save(item)
+        let operation = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await store.commitCompletedChecks([item.id: 120], versions: [item.id: item.savedAt])
+        }
+        try await operation.value
+        XCTAssertNotNil(store.snapshot(threadID: item.id)?.latestCheckedAt)
+        XCTAssertTrue(store.updateCandidates(automatic: true).isEmpty)
+    }
+
     func testCaptureIncludesMainPostRepliesAndAllSubposts() async throws {
         let snapshot = try await SavedThreadCaptureService(api: FixtureTiebaAPI()).capture(
             account: nil,

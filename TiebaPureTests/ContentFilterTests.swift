@@ -144,8 +144,20 @@ final class ContentFilterTests: XCTestCase {
             BlocklistPolicy.normalized(
                 BlocklistEntry(kind: .forum, value: " 测试吧吧 ", userID: 42)
             ),
-            BlocklistEntry(kind: .forum, value: "测试吧", userID: nil)
+            BlocklistEntry(kind: .forum, value: "测试吧", userID: nil, literalForumName: true)
         )
+    }
+
+    func testForumIDsTakePrecedenceAndRealSuffixSurvivesReload() throws {
+        let entry = BlocklistEntry(kind: .forum, value: "网吧", userID: nil, forumID: 101)
+        let rules = BlocklistPolicy.sanitized([entry])
+        XCTAssertEqual(BlocklistPolicy.sanitized(rules), rules)
+        let snapshot = BlocklistSnapshot(entries: rules)
+        XCTAssertTrue(snapshot.blocksForum(id: 101, names: []))
+        XCTAssertTrue(snapshot.blocksForum(named: "网吧"))
+        XCTAssertFalse(snapshot.blocksForum(named: "网"))
+        XCTAssertFalse(snapshot.blocksForum(id: 202, names: ["网吧"]))
+        XCTAssertFalse(snapshot.blocksForum(id: 202, names: ["网"]))
     }
 
     func testForumBlocklistMatchesPreciseIDAndKnownNameIndependently() {
@@ -762,9 +774,9 @@ final class ContentFilterTests: XCTestCase {
 
         store.addForum(id: 2468, named: "示例吧")
         XCTAssertEqual(store.entries(of: .forum).count, 1)
-        XCTAssertEqual(store.entries(of: .forum).first?.value, "示例")
+        XCTAssertEqual(store.entries(of: .forum).first?.value, "示例吧")
         XCTAssertEqual(snapshots.last?.forumIDs, Set([2468]))
-        XCTAssertEqual(snapshots.last?.forumNames, Set(["示例"]))
+        XCTAssertEqual(snapshots.last?.identifiedForumNames, Set(["示例吧"]))
 
         let legacyJSON = """
         [{"kind":"forum","value":" Steam吧 "}]

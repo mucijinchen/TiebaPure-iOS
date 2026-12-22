@@ -46,7 +46,7 @@ final class ForumSignCoordinator: ObservableObject {
     /// login never joins the old session's task, even when both accounts share a
     /// user ID.
     @discardableResult
-    func signAllFollowedForums(account: Account) async -> ForumSignRunSummary {
+    func signAllFollowedForums(account: Account, automatic: Bool = false) async -> ForumSignRunSummary {
         let session = account.sessionIdentity
         guard canRun(session: session) else { return .empty }
         if let existing = runs[session] {
@@ -60,10 +60,18 @@ final class ForumSignCoordinator: ObservableObject {
         let runID = UUID()
         let task = Task { @MainActor [api, settings, requestSpacing] in
             var summary = ForumSignRunSummary.empty
+            let day = settings.today
+            var completed = automatic ? settings.completedForums(account.id) : Set<Int64>()
+            defer {
+                if !Task.isCancelled {
+                    settings.rememberAttempt(account.id, day: day, completed: completed)
+                }
+            }
             do {
                 let forums = try await api.followedForums(account: account)
                 try Task.checkCancellation()
-                for (index, forum) in forums.enumerated() {
+                let pending = forums.filter { !completed.contains($0.id) }
+                for (index, forum) in pending.enumerated() {
                     if index > 0 {
                         try await Task.sleep(for: requestSpacing)
                     }
@@ -71,6 +79,7 @@ final class ForumSignCoordinator: ObservableObject {
                         try Task.checkCancellation()
                         let result = try await api.signForum(account: account, forum: forum)
                         try Task.checkCancellation()
+                        if forum.id > 0 { completed.insert(forum.id) }
                         if result.wasAlreadySigned {
                             summary.alreadySignedCount += 1
                         } else {
@@ -86,7 +95,7 @@ final class ForumSignCoordinator: ObservableObject {
                 // otherwise tomorrow's automatic attempt would be skipped after
                 // a partial failure.
                 try Task.checkCancellation()
-                if summary.failedForumNames.isEmpty, summary.isEmpty == false {
+                if summary.failedForumNames.isEmpty, !forums.isEmpty, day == settings.today {
                     settings.markRunCompleted(accountID: account.id)
                 }
                 return RunOutcome(
@@ -119,8 +128,9 @@ final class ForumSignCoordinator: ObservableObject {
     func signAutomaticallyIfNeeded(account: Account?) async {
         guard let account,
               settings.automaticSignEnabled,
+              settings.canRetryAutomatically(account.id),
               settings.hasRunToday(accountID: account.id) == false else { return }
-        await signAllFollowedForums(account: account)
+        await signAllFollowedForums(account: account, automatic: true)
     }
 
     func clearLastSummary() {

@@ -59,6 +59,20 @@ final class AccountThreadFavoritesLoader: ObservableObject {
         return incoming.filter { seen.insert($0.threadID).inserted }
     }
 
+    nonisolated static func usablePage(
+        startingAt first: Int,
+        fetch: (Int) async throws -> AccountThreadFavoritesPage
+    ) async throws -> AccountThreadFavoritesPage {
+        // Never turn a chain of unreadable pages into a successful empty refresh.
+        for number in first..<(first + 3) {
+            try Task.checkCancellation()
+            let page = try await fetch(number)
+            if !page.favorites.isEmpty || (!page.hasMore && number == first) { return page }
+            if !page.hasMore { break }
+        }
+        throw URLError(.cannotParseResponse)
+    }
+
     private func loadMore(
         account: Account?,
         api: any TiebaAPIService,
@@ -72,7 +86,9 @@ final class AccountThreadFavoritesLoader: ObservableObject {
 
         do {
             let task = Task {
-                try await api.accountThreadFavorites(account: account, page: requestedPage)
+                try await Self.usablePage(startingAt: requestedPage) { number in
+                    try await api.accountThreadFavorites(account: account, page: number)
+                }
             }
             loadTask = task
             let page = try await task.value
@@ -85,7 +101,7 @@ final class AccountThreadFavoritesLoader: ObservableObject {
                 favorites.append(contentsOf: additions)
             }
             hasMore = page.hasMore && page.favorites.isEmpty == false
-            nextPage = requestedPage + 1
+            nextPage = page.currentPage + 1
         } catch is CancellationError {
             guard requestGeneration == generation else { return }
             loadTask = nil

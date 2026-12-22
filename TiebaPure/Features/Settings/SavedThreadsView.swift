@@ -227,26 +227,24 @@ struct SavedThreadsView: View {
         isCheckingUpdates = true
         defer { isCheckingUpdates = false }
         let service = SavedThreadUpdateService(api: environment.api)
-        var updatedCount = 0
         var failedCount = 0
         var latestReplyCounts: [Int64: Int] = [:]
         let versions = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.id, $0.savedAt) })
         for snapshot in snapshots {
-            guard !Task.isCancelled else { return }
+            if Task.isCancelled { break }
             do {
                 let latest = try await service.latestReplyCount(snapshot: snapshot, account: account)
                 latestReplyCounts[snapshot.id] = latest
-                if latest > snapshot.thread.replyCount { updatedCount += 1 }
             } catch is CancellationError {
-                return
+                break
             } catch {
-                guard !Task.isCancelled else { return }
+                if Task.isCancelled { break }
                 store.deferAutomaticCheck(for: snapshot)
                 failedCount += 1
             }
         }
         do {
-            try await store.recordUpdateChecksWithoutBlocking(latestReplyCounts, savedVersions: versions)
+            try await store.commitCompletedChecks(latestReplyCounts, versions: versions)
         } catch is CancellationError {
             return
         } catch {
@@ -255,7 +253,11 @@ struct SavedThreadsView: View {
             }
             return
         }
-        if showsResult {
+        if showsResult && !Task.isCancelled {
+            let updatedCount = store.entries.filter { item in
+                guard versions[item.id] == item.savedAt, let latest = latestReplyCounts[item.id] else { return false }
+                return latest > item.thread.replyCount
+            }.count
             resultMessage = failedCount == 0
                 ? "检查完成，\(updatedCount)个帖子有新回复。"
                 : "检查完成，\(updatedCount)个帖子有新回复，\(failedCount)个检查失败。"
@@ -424,6 +426,7 @@ private struct SavedThreadRow: View {
 }
 
 struct SavedThreadDetailView: View {
+    @ObservedObject private var blocklistStore = BlocklistStore.shared
     @Environment(\.readingPreferences) private var readingPreferences
     let snapshot: SavedThreadSnapshot
     @State private var selectedPost: SavedThreadPost?
@@ -438,7 +441,7 @@ struct SavedThreadDetailView: View {
                 .padding(.horizontal, TiebaPureTheme.Spacing.md)
                 .padding(.vertical, TiebaPureTheme.Spacing.sm)
 
-                ForEach(snapshot.posts) { savedPost in
+                ForEach(snapshot.posts.compactMap { $0.visible() }) { savedPost in
                     VStack(spacing: 0) {
                         PostRowView(
                             post: savedPost.displayPost,
@@ -481,6 +484,7 @@ struct SavedThreadDetailView: View {
                 .accessibilityLabel("分享帖子")
             }
         }
+        .onChange(of: blocklistStore.entries) { _ in selectedPost = nil }
         .sheet(item: $selectedPost) { savedPost in
             SavedSubpostsView(
                 post: savedPost.post,

@@ -1,6 +1,11 @@
 import Foundation
 
 enum TiebaForumName {
+    static func literal(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    // Only manual labels may include a decorative suffix.
     static func normalized(_ value: String) -> String {
         var normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if normalized.hasSuffix("吧") {
@@ -22,6 +27,9 @@ struct BlocklistSnapshot: Equatable, Sendable {
     var userNames: Set<String>
     var forumIDs: Set<Int64>
     var forumNames: Set<String>
+    // A known name attached to a FID is only a fallback for endpoints missing the FID.
+    var identifiedForumNames: Set<String> = []
+    var literalForumNames: Set<String> = []
 
     init(
         keywords: Set<String> = [],
@@ -46,7 +54,7 @@ struct BlocklistSnapshot: Equatable, Sendable {
             && userIDs.isEmpty
             && userNames.isEmpty
             && forumIDs.isEmpty
-            && forumNames.isEmpty
+            && forumNames.isEmpty && identifiedForumNames.isEmpty && literalForumNames.isEmpty
     }
 
     func containsKeyword(in text: String) -> Bool {
@@ -72,8 +80,10 @@ struct BlocklistSnapshot: Equatable, Sendable {
         if let id, id > 0, forumIDs.contains(id) {
             return true
         }
-        guard forumNames.isEmpty == false else { return false }
         return names.contains { name in
+            let literal = TiebaForumName.literal(name)
+            if literalForumNames.contains(literal) { return true }
+            if (id ?? 0) <= 0 && identifiedForumNames.contains(literal) { return true }
             let normalized = TiebaForumName.normalized(name)
             return normalized.isEmpty == false && forumNames.contains(normalized)
         }
@@ -192,7 +202,7 @@ enum TiebaContentFilter {
         let blocklist = Self.blocklist
         return blocklist.blocksForum(
             id: forum.id,
-            names: [forum.name, forum.displayName]
+            names: [forum.name.isEmpty ? forum.displayName : forum.name]
         ) == false
     }
 
