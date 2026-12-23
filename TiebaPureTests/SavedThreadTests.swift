@@ -488,6 +488,40 @@ final class SavedThreadTests: XCTestCase {
         )
     }
 
+    func testBackupMergeOnlyValidatesPayloadsForImportedThreads() async throws {
+        let store = SavedThreadStore(baseDirectoryURL: try makeTemporaryDirectory())
+        var current = try await capturedSnapshot()
+        current.savedAt = Date(timeIntervalSince1970: 1_800_000_100)
+        try store.save(current)
+        var older = current
+        older.savedAt.addTimeInterval(-10)
+        let asset = mediaAsset(data: Data("good".utf8), source: "voice:" + String(repeating: "a", count: 32))
+        older.mediaMode = .complete
+        older.mediaAssets = [asset]
+        let files = [older.id: [asset.fileName: Data("oops".utf8)]]
+        try store.importBackup(snapshots: [older], mediaFiles: files, replacingExisting: false)
+        var fresh = current
+        fresh.thread.id += 1
+        for index in fresh.posts.indices { fresh.posts[index].post.threadID = fresh.thread.id }
+        let count = try await store.importBackupWithoutBlocking(
+            snapshots: [older, fresh], mediaFiles: files, replacingExisting: false
+        )
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(Set(store.entries.map(\.id)), [current.id, fresh.id])
+        XCTAssertThrowsError(try store.importBackup(snapshots: [older], mediaFiles: files, replacingExisting: true))
+        older.savedAt.addTimeInterval(20)
+        do {
+            _ = try await store.importBackupWithoutBlocking(
+                snapshots: [older], mediaFiles: files, replacingExisting: false
+            )
+            XCTFail("A newer snapshot must pass media verification")
+        } catch {
+            XCTAssertEqual(error as? SavedThreadError, .invalidBackup)
+        }
+        XCTAssertEqual(store.entries.first { $0.id == current.id }?.savedAt, current.savedAt)
+        XCTAssertEqual(store.entries.count, 2)
+    }
+
     func testMediaManifestRejectsTraversalAndDigestConflicts() async throws {
         var snapshot = try await capturedSnapshot()
         let data = Data("payload".utf8)

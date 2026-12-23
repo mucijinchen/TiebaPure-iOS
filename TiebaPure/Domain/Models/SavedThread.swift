@@ -239,6 +239,56 @@ final class SavedThreadStore: ObservableObject {
             revision &+= 1
             return MutationResult(entries: entries, revision: revision)
         }
+
+        func importBackup(
+            imported: [SavedThreadSnapshot],
+            mediaFiles: [Int64: [String: Data]],
+            replacingExisting: Bool,
+            expectedReplacement: SavedThreadReplacementPreview?,
+            file: SecureCodableFile<[SavedThreadSnapshot]>,
+            mediaStore: SavedThreadMediaStore
+        ) throws -> (MutationResult, Int) {
+            var importedCount = 0
+            let result = try perform {
+                try Task.checkCancellation()
+                let existing = try SavedThreadStore.normalized(file.load() ?? [])
+                if replacingExisting, let expectedReplacement,
+                   expectedReplacement != SavedThreadReplacementPreview(existing: existing, imported: imported) {
+                    throw SavedThreadError.replacementPreviewChanged
+                }
+                let plan = try SavedThreadStore.backupImportPlan(
+                    imported: imported,
+                    existing: existing,
+                    replacingExisting: replacingExisting
+                )
+                importedCount = plan.importedThreadIDs.count
+                guard importedCount > 0 else { return existing }
+
+                // Keep the decision and commit serialized against concurrent saves.
+                var selected: [PreparedSavedThreadMedia] = []
+                do {
+                    for snapshot in imported where plan.importedThreadIDs.contains(snapshot.id) {
+                        try Task.checkCancellation()
+                        selected.append(try mediaStore.prepareImport(
+                            snapshot: snapshot, files: mediaFiles[snapshot.id] ?? [:]
+                        ))
+                    }
+                    try Task.checkCancellation()
+                    try selected.forEach { try $0.commit() }
+                    try file.replace(plan.entries)
+                    selected.forEach { $0.finish() }
+                    plan.entries
+                        .filter { plan.importedThreadIDs.contains($0.id) && $0.effectiveMediaMode == .textOnly }
+                        .forEach { try? mediaStore.remove(threadID: $0.id) }
+                    mediaStore.removeOrphans(keeping: Set(plan.entries.map(\.id)))
+                    return plan.entries
+                } catch {
+                    selected.reversed().forEach { $0.rollback() }
+                    throw error
+                }
+            }
+            return (result, importedCount)
+        }
     }
 
     private actor MutationActor {
@@ -326,48 +376,14 @@ final class SavedThreadStore: ObservableObject {
 
         func importBackup(
             imported: [SavedThreadSnapshot],
-            prepared: [PreparedSavedThreadMedia],
+            mediaFiles: [Int64: [String: Data]],
             replacingExisting: Bool,
             expectedReplacement: SavedThreadReplacementPreview?
         ) throws -> (MutationResult, Int) {
-            var importedCount = 0
-            let result = try coordinator.perform {
-                try Task.checkCancellation()
-                guard imported.count == prepared.count else { throw SavedThreadError.invalidBackup }
-                let existing = try SavedThreadStore.normalized(file.load() ?? [])
-                if replacingExisting, let expectedReplacement,
-                   expectedReplacement != SavedThreadReplacementPreview(existing: existing, imported: imported) {
-                    throw SavedThreadError.replacementPreviewChanged
-                }
-                let plan = try SavedThreadStore.backupImportPlan(
-                    imported: imported,
-                    existing: existing,
-                    replacingExisting: replacingExisting
-                )
-                importedCount = plan.importedThreadIDs.count
-                let preparedBySnapshot = Array(zip(imported, prepared))
-                let selected = preparedBySnapshot.compactMap { snapshot, media in
-                    plan.importedThreadIDs.contains(snapshot.id) ? media : nil
-                }
-                preparedBySnapshot
-                    .filter { plan.importedThreadIDs.contains($0.0.id) == false }
-                    .forEach { $0.1.rollback() }
-
-                do {
-                    try selected.forEach { try $0.commit() }
-                    try file.replace(plan.entries)
-                    selected.forEach { $0.finish() }
-                    plan.entries
-                        .filter { $0.effectiveMediaMode == .textOnly }
-                        .forEach { try? mediaStore.remove(threadID: $0.id) }
-                    mediaStore.removeOrphans(keeping: Set(plan.entries.map(\.id)))
-                    return plan.entries
-                } catch {
-                    selected.reversed().forEach { $0.rollback() }
-                    throw error
-                }
-            }
-            return (result, importedCount)
+            try coordinator.importBackup(
+                imported: imported, mediaFiles: mediaFiles, replacingExisting: replacingExisting,
+                expectedReplacement: expectedReplacement, file: file, mediaStore: mediaStore
+            )
         }
     }
 
@@ -569,23 +585,12 @@ final class SavedThreadStore: ObservableObject {
         guard !imported.isEmpty, imported.count <= SavedThreadPolicy.maximumSavedThreads else {
             throw SavedThreadError.invalidBackup
         }
-        var prepared: [PreparedSavedThreadMedia] = []
-        do {
-            for snapshot in imported {
-                prepared.append(try mediaStore.prepareImport(
-                    snapshot: snapshot,
-                    files: mediaFiles[snapshot.id] ?? [:]
-                ))
-            }
-            try commitBackupImport(
-                imported: imported,
-                prepared: prepared,
-                replacingExisting: replacingExisting
-            )
-        } catch {
-            prepared.reversed().forEach { $0.rollback() }
-            throw error
-        }
+        guard let file, let mutationCoordinator else { throw SavedThreadError.persistenceUnavailable }
+        let (result, _) = try mutationCoordinator.importBackup(
+            imported: imported, mediaFiles: mediaFiles, replacingExisting: replacingExisting,
+            expectedReplacement: nil, file: file, mediaStore: mediaStore
+        )
+        apply(result)
     }
 
     @discardableResult
@@ -599,38 +604,17 @@ final class SavedThreadStore: ObservableObject {
         guard !imported.isEmpty, imported.count <= SavedThreadPolicy.maximumSavedThreads else {
             throw SavedThreadError.invalidBackup
         }
-        let mediaStore = mediaStore
-        let prepared = try await Task.detached(priority: .userInitiated) {
-            var values: [PreparedSavedThreadMedia] = []
-            do {
-                for snapshot in imported {
-                    try Task.checkCancellation()
-                    values.append(try mediaStore.prepareImport(
-                        snapshot: snapshot,
-                        files: mediaFiles[snapshot.id] ?? [:]
-                    ))
-                }
-                return values
-            } catch {
-                values.reversed().forEach { $0.rollback() }
-                throw error
-            }
-        }.value
-        guard let mutationActor else {
-            prepared.reversed().forEach { $0.rollback() }
-            throw SavedThreadError.persistenceUnavailable
-        }
+        guard let mutationActor else { throw SavedThreadError.persistenceUnavailable }
         do {
             let (result, count) = try await mutationActor.importBackup(
                 imported: imported,
-                prepared: prepared,
+                mediaFiles: mediaFiles,
                 replacingExisting: replacingExisting,
                 expectedReplacement: expectedReplacement
             )
             apply(result)
             return count
         } catch {
-            prepared.reversed().forEach { $0.rollback() }
             persistenceError = error.localizedDescription
             throw error
         }
@@ -692,48 +676,6 @@ final class SavedThreadStore: ObservableObject {
             checkFailures = checkFailures.filter { ids.contains($0.key) }
         }
         persistenceError = nil
-    }
-
-    private func commitBackupImport(
-        imported: [SavedThreadSnapshot],
-        prepared: [PreparedSavedThreadMedia],
-        replacingExisting: Bool
-    ) throws {
-        guard let file, let mutationCoordinator else {
-            throw SavedThreadError.persistenceUnavailable
-        }
-        guard imported.count == prepared.count else { throw SavedThreadError.invalidBackup }
-        let result = try mutationCoordinator.perform {
-            // Preparation can run off the main actor. Recompute the winner
-            // against the latest committed store state.
-            let plan = try Self.backupImportPlan(
-                imported: imported,
-                existing: try Self.normalized(file.load() ?? []),
-                replacingExisting: replacingExisting
-            )
-            let preparedBySnapshot = Array(zip(imported, prepared))
-            let selected = preparedBySnapshot.compactMap { snapshot, media in
-                plan.importedThreadIDs.contains(snapshot.id) ? media : nil
-            }
-            preparedBySnapshot
-                .filter { plan.importedThreadIDs.contains($0.0.id) == false }
-                .forEach { $0.1.rollback() }
-
-            do {
-                try selected.forEach { try $0.commit() }
-                try file.replace(plan.entries)
-                selected.forEach { $0.finish() }
-                plan.entries
-                    .filter { $0.effectiveMediaMode == .textOnly }
-                    .forEach { try? mediaStore.remove(threadID: $0.id) }
-                mediaStore.removeOrphans(keeping: Set(plan.entries.map(\.id)))
-                return plan.entries
-            } catch {
-                selected.reversed().forEach { $0.rollback() }
-                throw error
-            }
-        }
-        apply(result)
     }
 
     nonisolated private static func backupImportPlan(

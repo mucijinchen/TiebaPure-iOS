@@ -121,10 +121,10 @@ struct BlocklistSettingsView: View {
             Text(entry.value)
                 .foregroundStyle(.primary)
 
-            if entry.kind == .user, let userID = entry.userID {
+            if let detail = entry.ruleDetail {
                 Spacer(minLength: TiebaPureTheme.Spacing.sm)
 
-                Text("UID \(userID)")
+                Text(detail)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

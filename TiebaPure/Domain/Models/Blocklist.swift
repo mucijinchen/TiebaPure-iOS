@@ -34,6 +34,18 @@ struct BlocklistEntry: Codable, Equatable, Identifiable, Sendable {
         return normalized
     }
 
+    var ruleDetail: String? {
+        switch kind {
+        case .keyword:
+            return nil
+        case .user:
+            return userID.map { "UID \($0)" } ?? "按昵称"
+        case .forum:
+            guard let forumID else { return "按吧名" }
+            return forumNameForMatching == nil ? nil : Self.forumIDOnlyDisplayValue(forumID)
+        }
+    }
+
     // Doubles as the dedupe key: one entry per case-folded keyword or forum
     // name, per user id, or per normalized name for name-only user entries.
     var id: String {
@@ -265,7 +277,14 @@ final class BlocklistStore: ObservableObject {
     }
 
     @discardableResult
-    func toggleUser(id: Int64, displayName: String) -> Bool {
+    func toggleUser(id: Int64, displayName: String, allowNameRemoval: Bool = true) -> Bool {
+        if id > 0, let account = entries.first(where: { $0.kind == .user && $0.userID == id }) {
+            remove(account)
+            return isUserBlocked(id: id, displayName: displayName)
+        }
+        if !allowNameRemoval, isUserBlocked(id: id, displayName: displayName) {
+            return true
+        }
         let matches = matchingUserEntryIDs(id: id, displayName: displayName, forRemoval: true)
         if id <= 0, matches.isEmpty, isUserBlocked(id: id, displayName: displayName) {
             return true

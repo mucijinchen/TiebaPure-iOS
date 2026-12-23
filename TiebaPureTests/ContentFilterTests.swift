@@ -820,11 +820,29 @@ final class ContentFilterTests: XCTestCase {
         store.addForum(named: "swift")
         store.reload()
         XCTAssertEqual(store.entries(of: .forum).count, 2)
+        XCTAssertEqual(Set(store.entries(of: .forum).compactMap(\.ruleDetail)), ["按吧名", "贴吧 ID 88"])
         store.remove(try XCTUnwrap(store.entries(of: .forum).first { $0.forumID == nil }))
         XCTAssertTrue(BlocklistSnapshot(entries: store.entries).blocksForum(id: 88, names: []))
         for id: Int64 in [101, 202] { store.addUser(id: id, displayName: "小林") }
         store.toggleUser(id: 0, displayName: "小林")
         XCTAssertEqual(Set(store.entries(of: .user).compactMap(\.userID)), [101, 202])
+    }
+
+    @MainActor
+    func testBlocklistStoreProfileUnblockPreservesManualRuleAcrossRepeatedTaps() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = BlocklistStore(defaults: defaults, key: "rules", publishSnapshot: { _ in })
+        store.addUser(id: 101, displayName: "小林")
+        store.addUser(id: nil, displayName: "小林")
+        XCTAssertEqual(Set(store.entries.compactMap(\.ruleDetail)), ["按昵称", "UID 101"])
+        XCTAssertTrue(store.toggleUser(id: 101, displayName: "@小林"))
+        store.reload()
+        XCTAssertTrue(store.toggleUser(id: 101, displayName: "小林", allowNameRemoval: false))
+        XCTAssertFalse(store.isUserBlocked(id: 101, displayName: "新昵称"))
+        XCTAssertTrue(store.isUserBlocked(id: 202, displayName: "小林"))
+        XCTAssertEqual(store.entries.map(\.ruleDetail), ["按昵称"])
     }
 
     @MainActor
